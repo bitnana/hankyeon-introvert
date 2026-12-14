@@ -1,5 +1,5 @@
 // 기능 점검: TV 1대 + 휴대폰 8대를 실제 PeerJS로 연결해 처음부터 끝까지 진행해 본다.
-// 입장 8명(닉네임 중복 없음) → 오프닝 → 설문 응답·공개 → 채팅·리액션 → 조 편성·이동 → 휴식 → 마무리 → 관리자 편집·사진 → 리셋
+// 입장 8명(닉네임 중복 없음) → (회차 A는 오프닝 없이) 설문 응답·공개 → 채팅·리액션 → 조 편성·이동 → 휴식 → 마무리 → 관리자 편집·사진 → 리셋
 // 로컬: node flow.mjs / 배포 주소: BASE_URL=https://bitnana.github.io/hankyeon-introvert SHOTS=0 node flow.mjs
 import zlib from 'node:zlib';
 import { setup, sleep, openHost, join, until, G, ADMIN_PASSWORD } from './lib.mjs';
@@ -137,26 +137,22 @@ try {
   await shot(tv, '03-tv-reactions');
   await shot(phones[1], '03-phone-chat');
 
-  // ───────────────────────── 오프닝(회차 A) ─────────────────────────
-  step('오프닝 A: 컨디션 숫자');
+  // ───────────────────────── 회차 A: 오프닝 화면 없이 바로 설문 ─────────────────────────
+  step('회차 A: 오프닝(컨디션 숫자) 없이 바로 설문');
   check('기본 회차는 A', await G(tv, () => window.__intro.G.session === 'A'));
+  check('회차 A 진행 단계에 오프닝이 없다', !(await G(tv, () => window.__intro.steps().some((s) => s.ph === 'opening'))) && !(await tv.$('#steps [data-v="opening"]')));
   await next(tv);
-  check('오프닝으로 넘어간다', (await cur(tv)).ph === 'opening');
-  const conds = [7, 3, 10, 1, 5, 8, 6, 4];
-  for (let i = 0; i < 8; i++) { await panel(phones[i], 'cond'); if (i === 0) await shot(phones[0], '04-phone-opening-a'); await phones[i].click(`.num[data-n="${conds[i]}"]`); }
-  check('TV에 닉네임별 컨디션이 보인다', await until(async () => {
-    const rows = await tv.$$eval('.cond', (els) => els.map((el) => [el.querySelector('.cond-nick').textContent, el.querySelector('.cond-n').textContent]));
-    return rows.length === 8 && rows.every(([n, v], i) => n && Number(v) === [7, 3, 10, 1, 5, 8, 6, 4][i]);
-  }));
-  check('8/8명 입력 표시', (await mainText(tv)).includes('8/8명 입력'));
-  await phones[0].click('.num[data-n="9"]');
-  check('숫자를 다시 누르면 바뀐다', await until(() => G(tv, () => window.__intro.G.cond[window.__intro.G.players[0].id] === 9)));
+  const first = await cur(tv);
+  check('시작을 누르면 바로 질문 1로 간다', first.ph === 'survey' && first.qi === 0 && first.st === 'collect');
+  await panel(phones[0], 'q0');
+  check('휴대폰에 숫자(1~10) 입력 칸이 없다', (await phones[0].$$('.num, .cond-pad, [data-act="cond"]')).length === 0);
+  check('TV·휴대폰 어디에도 "컨디션"이 없다', !(await tv.evaluate(() => document.body.innerText)).includes('컨디션') && !(await phones[0].evaluate(() => document.body.innerText)).includes('컨디션'));
+  check('TV에 컨디션 목록·평균 배터리가 없다', (await tv.$$('.cond, .cond-grid, .avg, .batt')).length === 0 && !(await mainText(tv)).includes('평균 배터리'));
   check('화면에 시간(분·타이머) 표시가 없다', !/\d+\s*분|\d{1,2}:\d{2}/.test(await tv.evaluate(() => document.body.innerText)));
-  await shot(tv, '04-tv-opening-a');
 
   // ───────────────────────── 1부 설문 5문항 ─────────────────────────
   step('1부 설문: 응답 받기 → 결과 공개');
-  const qs = await (async () => { await next(tv); return G(tv, () => window.__intro.G.survey.qs); })();
+  const qs = await G(tv, () => window.__intro.G.survey.qs);
   check('5문항 = 객관식·밸런스 3 + 주관식 2', qs.length === 5 && qs.filter((q) => q.type !== 'text').length === 3 && qs.filter((q) => q.type === 'text').length === 2, qs.map((q) => q.type).join(','));
   const texts = ['양말부터 벗기', '손 씻고 바로 눕기', '고양이한테 인사', '보일러 켜기', '아무 말 없이 소파로', '물 한 잔', '잠옷으로 갈아입기', '충전기 찾기'];
   let closedSeen = 0;
@@ -298,7 +294,7 @@ try {
   check('마무리 문구(회차 A): 오늘 가장 공감된 순간 한 줄', (await mainText(tv)).includes('오늘 가장 공감된 순간 한 줄'));
   await panel(phones[0], 'close');
   await shot(phones[0], '10-phone-closing');
-  const closes = ['약속 취소 얘기에 다 끄덕일 때', '집에가고싶다 버튼이 제일 웃겼어요', '말 안 해도 편했던 순간', '컨디션 3점이 나만이 아니라서', '구석 자리 동지를 만남'];
+  const closes = ['약속 취소 얘기에 다 끄덕일 때', '집에가고싶다 버튼이 제일 웃겼어요', '말 안 해도 편했던 순간', '배터리 방전이 나만이 아니라서', '구석 자리 동지를 만남'];
   for (let i = 0; i < 5; i++) await line(phones[i], 'close', closes[i]);
   check('5/8명 작성', await until(async () => (await mainText(tv)).includes('5/8명 작성')));
   await shot(tv, '10-tv-closing-collect');
@@ -426,8 +422,10 @@ try {
   check('리셋 후 8명이 새로 입장, 닉네임 중복 없음', new Set(nicks2).size === 8 && await until(() => G(tv, () => window.__intro.G.players.filter((p) => p.connected).length === 8)), nicks2.join(', '));
   await tv.click('[data-act="session"][data-v="B"]');
   check('로비에서 회차 B를 고른다', await G(tv, () => window.__intro.G.session === 'B') && (await tv.textContent('#sessBadge')).includes('조용한 게임편'));
+  check('회차 B 진행 단계에는 오프닝이 있다', await until(() => tv.$('#steps [data-v="opening"]').then(Boolean)));
   await shot(tv, '15-tv-lobby-b');
   await next(tv);
+  check('회차 B는 시작을 누르면 오프닝(사진)으로 간다', (await cur(tv)).ph === 'opening');
   check('오프닝 B: 올린 사진이 TV에 뜬다', await until(() => tv.evaluate(() => { const i = document.querySelector('.photo-box img'); return !!i && i.naturalWidth > 0; })));
   check('휴대폰: 채팅에 단어를 적으라는 안내', await until(async () => (await phones[0].textContent('#panel')).includes('단어 하나')));
   const words = ['눈', '귤', '고요', '코코아'];

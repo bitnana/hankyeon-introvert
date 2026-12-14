@@ -303,11 +303,6 @@ function panelView() {
     if (S.ph === 'bye') return ['bye', quiet('🏠', '오늘 고마웠어요', '조심히, 조용히 들어가요.')];
     return ['idle', quiet('👀', '호스트 화면을 봐 주세요')];
   }
-  if (q.kind === 'cond') {
-    return ['cond', `<p class="p-label">오프닝 · 오늘 내 컨디션은?</p>
-      <div class="cond-pad">${Array.from({ length: 10 }, (_, i) => `<button class="num ${q.mine === i + 1 ? 'on' : ''}" data-act="cond" data-n="${i + 1}">${i + 1}</button>`).join('')}</div>
-      <p class="p-hint">${q.mine ? `<b>${q.mine}점</b>으로 보냈어요. 다시 누르면 바뀌어요.` : '1(방전) ~ 10(완충) 중 하나만 톡.'}</p>`];
-  }
   if (q.kind === 'photo') return ['photo', quiet('🖼', '화면의 사진을 봐 주세요', '떠오르는 단어 하나를 아래 채팅에 적어 주세요.')];
   if (q.kind === 'grp') {
     if (!q.no) return ['grp', quiet('🪑', '조를 정하는 중이에요', '호스트 화면을 봐 주세요.')];
@@ -448,7 +443,6 @@ document.addEventListener('click', (e) => {
   if (!S) return;
   const q = S.q || {};
   if (act === 'edit') { editing = true; renderPanel(); const i = $('#lineInput'); if (i) i.focus(); return; }
-  if (act === 'cond') return void sendOrWarn({ t: 'cond', n: Number(b.dataset.n) });
   if (act === 'ans') {
     if (sendOrWarn({ t: 'ans', qi: q.qi, v: Number(b.dataset.i) })) editing = false;
   }

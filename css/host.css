@@ -128,21 +128,7 @@ body[data-phase='lobby'] .room-chip { visibility: hidden; }
 .who b { font-size: 1.55rem; line-height: 1.2; }
 .who.off { opacity: 0.5; }
 
-/* ── 오프닝 A: 컨디션 ── */
-.cond-grid { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 0.8rem; }
-.cond { flex: none; width: calc(25% - 0.6rem); height: 11rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; background: var(--paper); border-radius: 1.3rem; padding: 0.6rem 0.5rem; min-width: 0; box-shadow: 0 0.12rem 0.4rem rgba(62, 47, 37, 0.07); }
-.cond .av { font-size: 3.6rem; }
-.cond-nick { font-size: 1.08rem; text-align: center; line-height: 1.2; }
-.batt { position: relative; width: 70%; height: 0.9rem; border-radius: 0.3rem; background: var(--ivory-2); box-shadow: inset 0 0 0 0.1rem var(--ivory-3); overflow: hidden; }
-.batt i { display: block; height: 100%; background: var(--sage); border-radius: 0.2rem; transition: width 0.4s ease; }
-.cond-n { font-family: var(--font-title); font-weight: 400; font-size: 2.5rem; line-height: 1; color: var(--ivory-3); }
-.cond.on .cond-n { color: var(--clay-dark); }
-.cond.off { opacity: 0.55; }
-.cond-empty { width: 100%; text-align: center; font-size: 1.5rem; color: var(--walnut-soft); align-self: center; }
-.avg { font-size: 1.3rem; color: var(--walnut-soft); }
-.avg b { color: var(--sage-dark); font-size: 1.6rem; }
-
-/* ── 오프닝 B: 사진 ── */
+/* ── 오프닝(회차 B): 사진 ── */
 .v-photo { flex-direction: row; gap: 1.6rem; }
 .photo-box { flex: 1.55; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--paper); border-radius: 1.2rem; padding: 0.9rem; box-shadow: 0 0.3rem 1rem rgba(62, 47, 37, 0.12); }
 .photo-box img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; border-radius: 0.5rem; }

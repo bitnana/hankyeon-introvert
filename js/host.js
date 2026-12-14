@@ -1,6 +1,6 @@
 // 한켠 내향인 소셜링 · TV(호스트) 화면
 // 이 화면이 방(4자리 코드)을 열고, 휴대폰이 PeerJS로 붙는다. 진행 상태는 모두 여기(G)에 있다.
-// 응답은 익명: TV에는 누가 무엇을 골랐는지 절대 보이지 않는다(컨디션 숫자만 닉네임과 함께 보인다).
+// 응답은 익명: TV에는 누가 무엇을 골랐는지 절대 보이지 않는다.
 import {
   CONFIG, $, $$, esc, cleanText, sizeClass, shuffle, peerId, newPeer, keepAwake, letItSnow,
   REACTIONS, SESSIONS, CATS, TYPES, ANSWER_MAX, CHAT_MAX, DB_MAX, Q_TEXT_MAX, OPT_MAX, checkQuestion, parseQuestionsText,
@@ -37,7 +37,6 @@ function freshState(code) {
     session: 'A', // 회차 A(공감 빙고편) / B(조용한 게임편)
     started: false,
     players: [], // { id, key, nick, av, connected, lastSeen }
-    cond: {}, // 회차 A 오프닝: 참가자 id → 컨디션 1~10
     survey: null, // { sig, qs, answers: [{id: 값}], order: [[id…]], shown: [n] }
     groups: null, // [[id…], [id…]]
     closing: { answers: {}, order: [], shown: 0 },
@@ -132,10 +131,13 @@ let photo = '';
 try { photo = localStorage.getItem(PHOTO_KEY) || ''; } catch { /* 무시 */ }
 
 // ───────────────────────── 진행 단계 ─────────────────────────
-// 로비 → 오프닝 → 설문(문항마다 응답 받기 → 결과 공개) → 조 편성 → 휴식·2부 안내 → 마무리(받기 → 카드 공개) → 끝인사
+// 로비 → (회차 B만) 오프닝 → 설문(문항마다 응답 받기 → 결과 공개) → 조 편성 → 휴식·2부 안내 → 마무리(받기 → 카드 공개) → 끝인사
+// 회차 A는 오프닝 화면이 없다(인사만 하고 바로 설문). 회차 B는 사진을 보고 채팅에 단어 하나.
+const hasOpening = () => G.session === 'B';
 function steps() {
   const n = G.survey ? G.survey.qs.length : 5;
-  const a = [{ ph: 'lobby' }, { ph: 'opening' }];
+  const a = [{ ph: 'lobby' }];
+  if (hasOpening()) a.push({ ph: 'opening' });
   for (let i = 0; i < n; i++) a.push({ ph: 'survey', qi: i, st: 'collect' }, { ph: 'survey', qi: i, st: 'reveal' });
   a.push({ ph: 'groups' }, { ph: 'break' }, { ph: 'closing', st: 'collect' }, { ph: 'closing', st: 'reveal' }, { ph: 'bye' });
   return a;
@@ -154,7 +156,6 @@ function prepare() {
   if (!G.survey || G.survey.sig !== sig) {
     G.survey = { sig, qs, answers: qs.map(() => ({})), order: qs.map(() => null), shown: qs.map(() => 0) };
     G.groups = null;
-    G.cond = {};
     G.closing = { answers: {}, order: [], shown: 0 };
   }
   G.started = true;
@@ -347,7 +348,6 @@ function onConnection(conn) {
     if (!p || conns.get(p.id) !== conn) return;
     p.lastSeen = Date.now();
     switch (m.t) {
-      case 'cond': onCond(p, m); break;
       case 'ans': onAns(p, m); break;
       case 'close': onClose(p, m); break;
       case 'chat': onChat(p, m); break;
@@ -379,7 +379,6 @@ function removePlayer(p) {
   rate.delete(p.id);
   if (c) { c._dead = true; try { c.close(); } catch { /* 무시 */ } }
   G.players = G.players.filter((x) => x !== p);
-  delete G.cond[p.id];
   delete G.closing.answers[p.id];
   if (G.survey) G.survey.answers.forEach((a) => { delete a[p.id]; });
   if (G.groups) G.groups = G.groups.map((g) => g.filter((id) => id !== p.id));
@@ -514,14 +513,6 @@ function attach(conn, p) {
 }
 
 // ── 응답 ──
-function onCond(p, m) {
-  if (cur().ph !== 'opening' || G.session !== 'A') return;
-  const n = Number(m.n);
-  if (!Number.isInteger(n) || n < 1 || n > 10) return;
-  G.cond[p.id] = n;
-  sync();
-}
-
 function onAns(p, m) {
   const s = cur();
   if (s.ph !== 'survey' || s.st !== 'collect' || m.qi !== s.qi) return;
@@ -559,7 +550,7 @@ function onChat(p, m) {
   if (now - r.chatAt < 500) return; // 도배 방지(가볍게)
   r.chatAt = now;
   const s = cur();
-  const msg = { id: G.chatSeq++, pid: p.id, nick: p.nick, av: p.av, text, hid: false, ph: s.ph === 'opening' && G.session === 'B' ? 'photo' : '' };
+  const msg = { id: G.chatSeq++, pid: p.id, nick: p.nick, av: p.av, text, hid: false, ph: s.ph === 'opening' ? 'photo' : '' };
   G.chat.push(msg);
   if (G.chat.length > CHAT_KEEP) G.chat.splice(0, G.chat.length - CHAT_KEEP);
   broadcast({ t: 'chat', m: pubChat(msg) });
@@ -613,7 +604,7 @@ function stateFor(p) {
   const gi = groupOf(p.id);
   const base = { t: 'state', ph: s.ph, st: s.st || '', sess: G.session, you: { id: p.id, nick: p.nick, av: p.av }, grp: gi >= 0 && ['groups', 'break', 'closing', 'bye'].includes(s.ph) ? gi + 1 : 0, q: null };
   if (s.ph === 'opening') {
-    base.q = G.session === 'A' ? { kind: 'cond', mine: G.cond[p.id] ?? null } : { kind: 'photo' };
+    base.q = { kind: 'photo' };
   } else if (s.ph === 'survey') {
     const q = G.survey.qs[s.qi];
     const a = G.survey.answers[s.qi];
@@ -692,19 +683,6 @@ function renderLobby() {
 }
 
 function viewOpening() {
-  if (G.session === 'A') {
-    const done = G.players.filter((p) => G.cond[p.id]);
-    const avg = done.length ? Math.round((done.reduce((a, p) => a + G.cond[p.id], 0) / done.length) * 10) : 0;
-    return `<div class="view v-cond">
-      ${qHead('오프닝', '오늘 내 컨디션은 몇 점?', '휴대폰에서 1~10 중 하나만 눌러 주세요. 말은 안 해도 괜찮아요.')}
-      <ul class="cond-grid">${G.players.map((p) => {
-    const n = G.cond[p.id];
-    return `<li class="cond ${n ? 'on' : ''} ${p.connected ? '' : 'off'}">${avatar(p.av)}<b class="cond-nick">${esc(p.nick)}</b>
-          <span class="batt"><i style="width:${(n || 0) * 10}%"></i></span><b class="cond-n">${n || '…'}</b></li>`;
-  }).join('') || '<li class="cond-empty">아직 아무도 없어요. QR로 먼저 입장해 주세요.</li>'}</ul>
-      <div class="count-row">${done.length ? `<span class="avg">오늘 한켠 평균 배터리 <b>${avg}%</b></span>` : ''}<b class="count-n">${done.length}/${G.players.length}명 입력</b></div>
-    </div>`;
-  }
   // 사람마다 가장 최근에 보낸 단어 하나씩(최대 8개)
   const last = new Map();
   for (const m of G.chat) if (m.ph === 'photo' && !m.hid) { last.delete(m.pid); last.set(m.pid, m); }
@@ -820,7 +798,6 @@ function renderDyn() {
   else if (s.ph === 'break') html = viewBreak();
   else if (s.ph === 'closing') html = viewClosing(s);
   else if (s.ph === 'bye') html = viewBye();
-  if (s.ph === 'opening') key += G.session;
   const el = $('#dynView');
   // 같은 화면에서 숫자만 바뀔 때는 등장 움직임을 다시 틀지 않는다
   const still = key === dynKey;
@@ -833,7 +810,7 @@ function renderSteps() {
   const s = cur();
   const sv = G.survey ? G.survey.qs.length : 5;
   const items = [
-    ['opening', '오프닝'],
+    ...(hasOpening() ? [['opening', '오프닝']] : []),
     ['survey', s.ph === 'survey' ? `설문 ${s.qi + 1}/${sv}` : '설문'],
     ['groups', '조 편성'],
     ['break', '쉬는 시간·2부'],
@@ -1278,6 +1255,11 @@ function init() {
   if (params.has('new')) history.replaceState(null, '', location.pathname);
   if (saved) {
     G = Object.assign(freshState(saved.code), saved);
+    if ('cond' in G) {
+      // 예전 저장분(회차 A에 컨디션 오프닝 단계가 있던 때): 값은 버리고, 단계 번호를 한 칸 당겨 같은 화면으로 돌아오게 한다
+      delete G.cond;
+      if (G.session === 'A' && G.step > 0) G.step--;
+    }
     G.players.forEach((p) => { p.connected = false; });
     if (!G.survey) { G.step = 0; G.started = false; }
     if (G.step === 0 && !G.started) G.players = [];

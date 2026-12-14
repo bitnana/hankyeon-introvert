@@ -60,9 +60,6 @@ body.phone[data-view='room'] { height: var(--app-h, 100dvh); min-height: 0; over
 .opts.balance .opt { flex-direction: column; min-height: 4.4rem; gap: 0.25rem; }
 .opt i { flex: none; font-style: normal; font-family: var(--font-title); font-size: 0.8rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: var(--blue); color: #fff; }
 .opt:nth-child(2) i { background: var(--butter-dark); }
-.cond-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.4rem; }
-.num { height: 2.75rem; border: 2px solid var(--ivory-3); background: #fff; border-radius: 0.8rem; font-family: var(--font-title); font-size: 1.25rem; }
-.num.on { border-color: var(--clay); background: var(--clay); color: #fff; }
 .line-form, #chatForm { display: flex; gap: 0.4rem; }
 .line-form input, #chatInput { flex: 1; min-width: 0; border: 2px solid var(--ivory-3); border-radius: 999px; padding: 0.55em 1em; font-size: 1rem; background: #fff; }
 .line-form .btn, #chatForm .btn { flex: none; font-size: 0.95rem; padding: 0.5em 1.1em; }

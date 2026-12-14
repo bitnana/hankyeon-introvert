@@ -48,11 +48,11 @@ function tvProblems(page) {
     // 2) 본문 칸(#main) 안에 있어야 하는 것
     const view = document.querySelector('#lobbyView:not([hidden]), #dynView:not([hidden])');
     const main = document.querySelector('#main').getBoundingClientRect();
-    if (view) for (const el of view.querySelectorAll('.view > *, .q-head > *, .opts li, .bal-card, .vs, .bars li > *, .split, .card, .grp, .cond, .count-row > *, .view-btns > *, .text-wait > *, .lobby-left, .lobby-right > *, .person, .photo-box, .photo-side > *, .word, .bye-avs, .btn')) if (vis(el)) within(el, main, '본문 칸 밖');
+    if (view) for (const el of view.querySelectorAll('.view > *, .q-head > *, .opts li, .bal-card, .vs, .bars li > *, .split, .card, .grp, .count-row > *, .view-btns > *, .text-wait > *, .lobby-left, .lobby-right > *, .person, .photo-box, .photo-side > *, .word, .bye-avs, .btn')) if (vis(el)) within(el, main, '본문 칸 밖');
     // 3) 부모 칸 안에 있어야 하는 것
     const pairs = [
       ['.opts li > *', '.opts li'], ['.bal-card > *', '.bal-card'], ['.card > *', '.card'], ['.grp > *', '.grp'], ['.grp li > *', '.grp'], ['.who > *', '.grp li'],
-      ['.cond > *', '.cond'], ['.person > *:not(.kick)', '.person'], ['.lobby-left > *', '.lobby-left'], ['.bars li > *', '.bars'], ['.bar-label > *', '.bar-label'],
+      ['.person > *:not(.kick)', '.person'], ['.lobby-left > *', '.lobby-left'], ['.bars li > *', '.bars'], ['.bar-label > *', '.bar-label'],
       ['.photo-box > *', '.photo-box'], ['.text-wait > *', '.text-wait'], ['.rc', '.react-bar'], ['.rc > *', '.rc'],
       ['.ed-head > *', '.ed-head'], ['.ed-body > *', '.ed-box'], ['.set-cols > *', '.ed-box'], ['.cf-box > *', '.cf-box'],
       ['#steps li', '#steps'], ['.lobby-sess > *', '.lobby-right'], ['.lobby-admin > *', '.lobby-right'],
@@ -68,7 +68,7 @@ function tvProblems(page) {
       if (box && vis(el) && vis(box)) within(el, box.getBoundingClientRect(), `${p} 가로 밖`, 'x');
     }
     // 4) 잘리면 안 되는 글자(칸보다 내용이 크면 잘린 것)
-    for (const el of document.querySelectorAll('.card, .bar-label, .person, .cond, .who, .q-title, .opts li, .bal-card, .btn, #steps button, .chat-body p, .word, .grp li, .mv, .set-chip, .code')) {
+    for (const el of document.querySelectorAll('.card, .bar-label, .person, .who, .q-title, .opts li, .bal-card, .btn, #steps button, .chat-body p, .word, .grp li, .mv, .set-chip, .code')) {
       if (!vis(el)) continue;
       const cs = getComputedStyle(el);
       if (cs.display === 'inline') continue;
@@ -77,7 +77,7 @@ function tvProblems(page) {
     }
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
-    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.cond > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *'];
+    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *'];
     for (const sel of groups) {
       const els = [...document.querySelectorAll(sel)].filter(vis);
       for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
@@ -115,7 +115,7 @@ function phoneProblems(page) {
         const r = el.getBoundingClientRect();
         if (r.left < pr.left - 1 || r.right > pr.right + 1) out.push(`응답창 가로 밖: ${name(el)}`);
       }
-      for (const el of document.querySelectorAll('.react small, #topNick, .opt, .num, .btn, .mate, #topGrp')) {
+      for (const el of document.querySelectorAll('.react small, #topNick, .opt, .btn, .mate, #topGrp')) {
         if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
       }
       for (const el of document.querySelectorAll('#chat .msg, #chat .bubble')) {
@@ -194,14 +194,6 @@ try {
   await tv.click('[data-act="reset"]');
   await inspect('리셋-확인창', { phoneIdx: [] });
   await tv.click('[data-act="cf-no"]');
-
-  step('오프닝 A');
-  await tv.click('[data-act="next"]');
-  await phones[0].waitForSelector('#panel[data-view="cond"]');
-  await inspect('오프닝A-입력전');
-  for (let i = 0; i < 8; i++) await phones[i].click('.num[data-n="10"]');
-  await until(() => G(tv, () => Object.keys(window.__intro.G.cond).length === 8));
-  await inspect('오프닝A', { shots: true });
 
   step('설문 5문항(가장 긴 문항·보기·답)');
   for (let qi = 0; qi < 5; qi++) {
