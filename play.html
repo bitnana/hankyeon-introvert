@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#4a382c">
+  <title>내향인 소셜링</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/play.css">
+</head>
+<body class="phone">
+  <!-- 입장 전: 방 코드 → 닉네임·아바타 고르기 -->
+  <main id="app"></main>
+
+  <!-- 입장 후: 위 응답창 / 가운데 채팅 / 아래 리액션 바 -->
+  <div id="room" hidden>
+    <header id="top">
+      <span id="topAv"></span>
+      <b id="topNick"></b>
+      <span id="topGrp" hidden></span>
+    </header>
+    <section id="panel" aria-live="polite"></section>
+    <ol id="chat"></ol>
+    <form id="chatForm" autocomplete="off">
+      <input id="chatInput" maxlength="60" placeholder="익명으로 한 줄…" enterkeyhint="send" autocomplete="off" aria-label="채팅 입력">
+      <button class="btn btn-primary" aria-label="보내기">전송</button>
+    </form>
+    <nav id="reacts" aria-label="리액션"></nav>
+  </div>
+
+  <div id="net" hidden></div>
+  <div id="toast" hidden></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script type="module" src="js/play.js"></script>
+</body>
+</html>

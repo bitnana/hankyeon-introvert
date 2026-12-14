@@ -1,0 +1,14 @@
+{
+  "name": "hankyeon-introvert-tests",
+  "private": true,
+  "type": "module",
+  "description": "한켠 내향인 소셜링 자동 테스트(TV 1 + 휴대폰 8대, 실제 PeerJS 연결). 설치된 Google Chrome을 사용합니다.",
+  "scripts": {
+    "test": "node flow.mjs && node layout.mjs",
+    "test:flow": "node flow.mjs",
+    "test:layout": "node layout.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}
