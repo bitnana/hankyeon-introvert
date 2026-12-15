@@ -15,6 +15,7 @@
     <div class="brand"><span class="brand-mark">한켠</span> 내향인 소셜링 <span id="sessBadge" class="sess-badge"></span></div>
     <ol id="steps" aria-label="진행 단계"></ol>
     <div class="room-chip">방 코드 <b id="chipCode">----</b></div>
+    <button id="surveyBtn" class="survey-btn" data-act="sq-open" aria-haspopup="dialog">📝 설문 QR</button>
   </header>
 
   <div id="layout">
@@ -106,6 +107,17 @@
         <button class="btn btn-primary btn-sm" data-act="ed-close">닫기</button>
       </div>
       <div id="edBody" class="ed-body"></div>
+    </div>
+  </div>
+
+  <!-- 참가자 설문 QR: 위쪽 띠 오른쪽 끝의 "설문 QR" 단추로 언제든 연다(진행 상태는 건드리지 않는다) -->
+  <div id="surveyQr" hidden>
+    <div class="sq-box" role="dialog" aria-modal="true" aria-labelledby="sqTitle" aria-describedby="sqSub">
+      <button id="sqClose" class="sq-close" data-act="sq-close" aria-label="닫기">✕</button>
+      <h2 id="sqTitle">1분 설문 📝</h2>
+      <p id="sqSub" class="sq-sub">오늘 어떻게 오셨는지 알려 주세요</p>
+      <img class="sq-img" src="img/survey-qr.png" width="1230" height="1230" alt="설문 QR 코드">
+      <p class="sq-url">https://naver.me/xAfS9KxP</p>
     </div>
   </div>
 

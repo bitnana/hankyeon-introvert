@@ -44,7 +44,11 @@ function tvProblems(page) {
     };
     // 1) 화면 안에 있어야 하는 것
     const screen = { left: 0, top: 0, right: W, bottom: H };
-    for (const el of document.querySelectorAll('#topbar > *, #controls > *, #side, #side > *:not(#floatLayer), .cf-box, .ed-box, .gate-box, #tvToast')) if (vis(el)) within(el, screen, '화면 밖');
+    for (const el of document.querySelectorAll('#topbar > *, #controls > *, #side, #side > *:not(#floatLayer), .cf-box, .ed-box, .gate-box, .sq-box, #tvToast')) if (vis(el)) within(el, screen, '화면 밖');
+    // 설문 QR 단추: 어느 단계에서도 위쪽 띠의 맨 오른쪽에 보여야 한다
+    const sq = document.querySelector('#surveyBtn');
+    if (!sq || !vis(sq)) out.push('설문 QR 단추가 안 보인다');
+    else if ([...document.querySelectorAll('#topbar > *')].some((el) => el.getBoundingClientRect().right > sq.getBoundingClientRect().right + 1)) out.push('설문 QR 단추가 맨 오른쪽이 아니다');
     // 2) 본문 칸(#main) 안에 있어야 하는 것
     const view = document.querySelector('#lobbyView:not([hidden]), #dynView:not([hidden])');
     const main = document.querySelector('#main').getBoundingClientRect();
@@ -54,7 +58,7 @@ function tvProblems(page) {
       ['.opts li > *', '.opts li'], ['.bal-card > *', '.bal-card'], ['.card > *', '.card'], ['.grp > *', '.grp'], ['.grp li > *', '.grp'], ['.who > *', '.grp li'],
       ['.person > *:not(.kick)', '.person'], ['.lobby-left > *', '.lobby-left'], ['.bars li > *', '.bars'], ['.bar-label > *', '.bar-label'],
       ['.photo-box > *', '.photo-box'], ['.text-wait > *', '.text-wait'], ['.rc', '.react-bar'], ['.rc > *', '.rc'],
-      ['.ed-head > *', '.ed-head'], ['.ed-body > *', '.ed-box'], ['.set-cols > *', '.ed-box'], ['.cf-box > *', '.cf-box'],
+      ['.ed-head > *', '.ed-head'], ['.ed-body > *', '.ed-box'], ['.set-cols > *', '.ed-box'], ['.cf-box > *', '.cf-box'], ['.sq-box > *', '.sq-box'],
       ['#steps li', '#steps'], ['.lobby-sess > *', '.lobby-right'], ['.lobby-admin > *', '.lobby-right'],
     ];
     for (const [c, p] of pairs) for (const el of document.querySelectorAll(c)) {
@@ -77,7 +81,7 @@ function tvProblems(page) {
     }
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
-    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *'];
+    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *', '.sq-box > *'];
     for (const sel of groups) {
       const els = [...document.querySelectorAll(sel)].filter(vis);
       for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
@@ -194,6 +198,9 @@ try {
   await tv.click('[data-act="reset"]');
   await inspect('리셋-확인창', { phoneIdx: [] });
   await tv.click('[data-act="cf-no"]');
+  await tv.click('#surveyBtn');
+  await inspect('설문QR-창-로비', { phoneIdx: [] });
+  await tv.keyboard.press('Escape');
 
   step('설문 5문항(가장 긴 문항·보기·답)');
   for (let qi = 0; qi < 5; qi++) {
@@ -207,6 +214,13 @@ try {
     }
     await until(() => G(tv, (k) => Object.keys(window.__intro.G.survey.answers[k]).length === 8, qi));
     await inspect(`질문${qi + 1}-${q.type}-응답완료`);
+    if (qi === 0) {
+      // 진행 중에 설문 QR 창을 띄웠을 때(가장 긴 단계 표시 "설문 1/5"와 함께)
+      await tv.click('#surveyBtn');
+      await inspect('설문QR-창', { phoneIdx: [], shots: true });
+      await tv.click('#sqClose');
+      check('설문 QR 창을 닫으면 질문 1 화면 그대로', await G(tv, () => window.__intro.cur().ph === 'survey' && window.__intro.cur().qi === 0 && document.querySelector('#surveyQr').hidden));
+    }
     await tv.click('[data-act="next"]');
     if (q.type === 'text') {
       await inspect(`질문${qi + 1}-카드-뒷면`);

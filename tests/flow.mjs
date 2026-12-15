@@ -50,6 +50,7 @@ try {
   const code = await openHost(tv, BASE);
   check('방 코드 4자리와 QR', /^\d{4}$/.test(code) && await tv.isVisible('#qr svg'));
   check('QR 주소에 방 코드가 들어 있다', (await tv.textContent('#joinUrl')).includes(`play.html?room=${code}`));
+  check('로비: 위쪽 띠 오른쪽 끝에 설문 QR 단추', await tv.isVisible('#surveyBtn') && await tv.evaluate(() => { const r = document.querySelector('#surveyBtn').getBoundingClientRect(); return r.right > innerWidth * 0.95 && r.right <= innerWidth && r.top >= 0 && r.bottom <= document.querySelector('#topbar').getBoundingClientRect().bottom; }));
   await shot(tv, '01-tv-lobby-empty');
 
   const phones = [];
@@ -276,6 +277,57 @@ try {
   check('휴식 중에도 리액션이 된다', await until(() => G(tv, (f) => window.__intro.floats > f, f1)));
   await shot(tv, '09-tv-break');
   await shot(phones[3], '09-phone-break');
+
+  // ───────────────────────── 참가자 설문 QR ─────────────────────────
+  step('설문 QR 단추 · 창 (진행 중에 열고 닫기)');
+  {
+    const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+    const sqOpen = () => tv.isVisible('#surveyQr');
+    const snap = () => G(tv, () => { const g = window.__intro.G; return JSON.stringify([g.code, g.step, g.session, g.players.filter((p) => p.connected).length, g.groups]); });
+    const before = await snap();
+    check('진행 중에도 설문 QR 단추가 맨 오른쪽 위에 보인다', await tv.isVisible('#surveyBtn') && await tv.evaluate(() => { const r = document.querySelector('#surveyBtn').getBoundingClientRect(); const last = [...document.querySelectorAll('#topbar > *')].every((el) => el.getBoundingClientRect().right <= r.right + 1); return last && r.right <= innerWidth && r.top >= 0 && r.bottom <= document.querySelector('#topbar').getBoundingClientRect().bottom; }));
+    check('휴대폰 화면에는 설문 QR 단추·창이 없다', (await phones[0].$$('#surveyBtn, #surveyQr, [data-act="sq-open"]')).length === 0);
+    check('처음에는 창이 닫혀 있다', !(await sqOpen()));
+    await tv.click('#surveyBtn');
+    check('단추를 누르면 창이 뜬다', await sqOpen());
+    const box = await tv.textContent('.sq-box');
+    check('제목 "1분 설문 📝" · 부제 · 링크', (await tv.textContent('#sqTitle')) === '1분 설문 📝' && (await tv.textContent('#sqSub')) === '오늘 어떻게 오셨는지 알려 주세요' && (await tv.textContent('.sq-url')) === SURVEY_URL, box.trim().replace(/\s+/g, ' '));
+    check('QR 그림이 저장소 안의 파일로 뜬다(외부 서비스 호출 없음)', await until(() => tv.evaluate((base) => { const i = document.querySelector('.sq-img'); return i.complete && i.naturalWidth === 1230 && i.naturalHeight === 1230 && i.src === new URL('img/survey-qr.png', base + '/').href; }, BASE)));
+    await sleep(300); // 등장 애니메이션(살짝 커지는 효과)이 끝난 뒤 크기를 잰다
+    const geo = await tv.evaluate(() => { const i = document.querySelector('.sq-img').getBoundingClientRect(); const u = document.querySelector('.sq-url').getBoundingClientRect(); return { w: Math.round(i.width), h: Math.round(i.height), below: u.top >= i.bottom, small: parseFloat(getComputedStyle(document.querySelector('.sq-url')).fontSize) < parseFloat(getComputedStyle(document.querySelector('#sqSub')).fontSize) }; });
+    check('QR이 크게(화면 높이의 절반 이상) 보이고, 그 아래 작은 글씨로 링크', geo.w === geo.h && geo.h >= 540 && geo.below && geo.small, `${geo.w}×${geo.h}px`);
+    // 그림 속 QR을 실제로 읽어 본다(브라우저가 읽기 기능을 줄 때만)
+    const decoded = await tv.evaluate(async () => { if (!('BarcodeDetector' in window)) return null; try { const r = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(document.querySelector('.sq-img')); return r.length ? r[0].rawValue : ''; } catch { return null; } });
+    if (decoded === null) console.log('    (이 브라우저는 QR 읽기를 지원하지 않아 내용 확인은 건너뜀)');
+    else check('QR을 읽으면 설문 주소가 나온다', decoded === SURVEY_URL, decoded);
+    await shot(tv, '15-tv-survey-qr');
+
+    // 열려 있는 동안에도 진행 상태·연결은 그대로
+    const stepBefore = await G(tv, () => window.__intro.G.step);
+    await tv.keyboard.press('Space');
+    await tv.keyboard.press('ArrowRight');
+    await tv.keyboard.press('ArrowLeft');
+    await sleep(300);
+    check('창이 열려 있을 때 스페이스바·화살표로 단계가 넘어가지 않는다', (await G(tv, () => window.__intro.G.step)) === stepBefore && await sqOpen());
+    await phones[5].fill('#chatInput', '설문 창이 떠 있어도 채팅 돼요');
+    await phones[5].click('#chatForm button');
+    check('창이 열려 있어도 휴대폰 채팅이 TV에 도착한다(연결 유지)', await until(() => G(tv, () => window.__intro.G.chat.some((m) => m.text === '설문 창이 떠 있어도 채팅 돼요'))));
+    check('휴대폰 화면은 그대로(설문 창과 무관)', (await phones[3].textContent('#panel')).includes('테이블'));
+
+    // 닫기 세 가지: X 단추, 창 바깥, Esc
+    await tv.click('#sqClose');
+    check('X 단추로 닫힌다', !(await sqOpen()));
+    await tv.click('#surveyBtn');
+    await tv.click('.sq-img');
+    check('창 안쪽을 눌러서는 닫히지 않는다', await sqOpen());
+    await tv.mouse.click(30, 400);
+    check('창 바깥(어두운 곳)을 누르면 닫힌다', !(await sqOpen()));
+    await tv.click('#surveyBtn');
+    check('다시 열 수 있다', await sqOpen());
+    await tv.keyboard.press('Escape');
+    check('Esc 키로 닫힌다', !(await sqOpen()));
+    check('열고 닫은 뒤에도 방 코드·단계·조·접속 8명이 그대로', (await snap()) === before && (await cur(tv)).ph === 'break', await snap());
+  }
 
   // ───────────────────────── 새로고침·재접속 ─────────────────────────
   step('새로고침해도 이어진다');

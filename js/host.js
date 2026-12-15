@@ -424,6 +424,11 @@ function openConfirm() {
 }
 const closeConfirm = () => { $('#confirm').hidden = true; };
 
+// 참가자 설문 QR 창: 보여 주기만 한다. 진행 단계·응답·연결은 건드리지 않는다.
+// 닫기 단추에 초점을 두지 않는다: 참가자가 QR을 찍는 동안 스페이스바·리모컨을 잘못 눌러도 창이 닫히지 않게(닫기는 X·바깥·Esc).
+const openSurveyQr = () => { $('#surveyQr').hidden = false; };
+const closeSurveyQr = () => { $('#surveyQr').hidden = true; };
+
 // ── 입장: 닉네임은 TV가 뽑아 준다(같은 방에서 겹치지 않게) ──
 const animalOfNick = (nick) => (ANIMALS.find((a) => nick.endsWith(' ' + a.name)) || ANIMALS[0]).id;
 /** 지금 쓰이고 있는 닉네임: 입장한 사람 + 고르는 중인 사람(exceptKey 본인은 뺀다) */
@@ -1119,6 +1124,7 @@ function newRoom() {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.id === 'surveyQr') return closeSurveyQr(); // 창 바깥(어두운 곳)을 누르면 닫는다
   const b = e.target.closest('[data-act]');
   if (!b || b.disabled) return;
   if (!b.closest('#editor')) b.blur(); // 버튼에 초점이 남아 스페이스바가 엉뚱한 버튼을 누르지 않게
@@ -1141,6 +1147,8 @@ document.addEventListener('click', (e) => {
     case 'reset': openConfirm(); break;
     case 'cf-no': closeConfirm(); break;
     case 'cf-yes': closeConfirm(); resetAll(); break;
+    case 'sq-open': openSurveyQr(); break;
+    case 'sq-close': closeSurveyQr(); break;
     case 'kick': {
       const p = P(id);
       if (p && confirm(`${p.nick} 님을 내보낼까요?`)) {
@@ -1235,6 +1243,12 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (document.body.classList.contains('locked')) return;
+  if (!$('#surveyQr').hidden) {
+    // 열려 있는 동안 스페이스바·화살표로 단계가 넘어가지 않게
+    if (e.key === 'Escape') closeSurveyQr();
+    else if (e.key === ' ' && !e.target.closest('button')) e.preventDefault();
+    return;
+  }
   if (!$('#confirm').hidden) { if (e.key === 'Escape') closeConfirm(); return; }
   if (!$('#editor').hidden) { if (e.key === 'Escape' && !e.target.closest('input, textarea, select')) closeEditor(); return; }
   if (e.target.closest('input, textarea, select')) return;

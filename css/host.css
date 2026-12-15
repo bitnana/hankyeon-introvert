@@ -26,6 +26,9 @@ body[data-phase='lobby'] #steps { visibility: hidden; }
 .room-chip { flex: none; font-size: 0.95rem; color: var(--ivory-3); white-space: nowrap; }
 .room-chip b { font-family: var(--font-title); font-weight: 400; font-size: 1.7rem; letter-spacing: 0.1em; color: var(--butter); margin-left: 0.3em; vertical-align: -0.12em; }
 body[data-phase='lobby'] .room-chip { visibility: hidden; }
+.survey-btn { flex: none; border: 0; border-radius: 999px; background: var(--butter); color: var(--walnut-dark); font-weight: 700; font-size: 0.92rem; line-height: 1.2; padding: 0.35em 0.95em; white-space: nowrap; transition: transform 0.08s ease, background 0.15s ease; }
+.survey-btn:hover { background: #f0d284; }
+.survey-btn:active { transform: scale(0.97); }
 
 /* ── 본문 배치: 왼쪽 70% 단계 화면 + 오른쪽 30% 채팅 ── */
 #layout { flex: 1; min-height: 0; display: flex; }
@@ -246,6 +249,16 @@ body[data-phase='lobby'] .room-chip { visibility: hidden; }
 .gate-box input { width: 100%; text-align: center; font-size: 1.8rem; letter-spacing: 0.3em; padding: 0.5em; border: 0.14rem solid var(--ivory-3); border-radius: 0.9rem; background: #fff; }
 .gate-err { color: var(--clay-dark) !important; font-weight: 700; }
 .gate-back { color: var(--walnut-soft); font-size: 0.95rem; }
+
+/* ── 참가자 설문 QR 창 ── */
+#surveyQr { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: rgba(62, 47, 37, 0.55); }
+.sq-box { position: relative; background: var(--paper); border-radius: 1.6rem; padding: 1.6rem 2.6rem 1.4rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; box-shadow: 0 1rem 3rem rgba(62, 47, 37, 0.25); animation: pop-in 0.2s ease; }
+.sq-box h2 { font-size: 2.8rem; line-height: 1.2; color: var(--walnut-dark); }
+.sq-sub { font-size: 1.5rem; color: var(--walnut-soft); }
+.sq-img { display: block; width: 26rem; height: 26rem; margin-top: 0.3rem; border-radius: 0.8rem; background: #fff; image-rendering: pixelated; }
+.sq-url { font-size: 1.05rem; color: var(--walnut-soft); letter-spacing: 0.02em; user-select: all; }
+.sq-close { position: absolute; right: 0.9rem; top: 0.9rem; width: 2.6rem; height: 2.6rem; border: 0; border-radius: 50%; background: var(--ivory-2); color: var(--walnut); font-size: 1.2rem; line-height: 1; display: grid; place-items: center; padding: 0; }
+.sq-close:hover { background: var(--ivory-3); }
 
 /* ── 준비 창(문항 DB · 회차별 5문항 · 사진) ── */
 .ed-box { width: 72rem; height: 41rem; background: var(--paper); border-radius: 1.4rem; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 1rem 3rem rgba(62, 47, 37, 0.3); font-size: 1rem; }
