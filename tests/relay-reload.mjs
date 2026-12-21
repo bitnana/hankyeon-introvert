@@ -8,7 +8,7 @@ import { setup, sleep, openHost, join, until, G } from './lib.mjs';
 
 const T = await setup({ port: 8813, shots: 'tests/out/relay', base: process.env.BASE_URL });
 const { check, step, shot, BASE } = T;
-const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+const SURVEY_URL = 'https://naver.me/5ho2oHcm';
 // 휴대폰의 직접 연결(WebRTC)을 막는다: 중계 후보만 쓰게 하는데 PeerJS 기본 중계(TURN) 서버가 없어 직접 연결이 열리지 않는다.
 const NO_P2P = () => {
   const O = window.RTCPeerConnection;

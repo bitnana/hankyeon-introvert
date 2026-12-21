@@ -319,7 +319,7 @@ try {
   await shot(memB.page, '14-chrome-closing');
   await tv.keyboard.press('ArrowLeft');
   check('← 이전: 빙고판 공개로 돌아간다(내용 그대로)', (await cur(tv)).ph === 'bingo' && (await cur(tv)).st === 'reveal' && (await shown()).length > 0);
-  check('설문 QR 단추·주소 그대로', await tv.isVisible('#surveyBtn') && (await tv.textContent('.sq-url')) === 'https://naver.me/xAfS9KxP');
+  check('설문 QR 단추·주소 그대로', await tv.isVisible('#surveyBtn') && (await tv.textContent('.sq-url')) === 'https://naver.me/5ho2oHcm');
   check('사과폰 화면 오류 없음', errors.length === 0, errors.join(' | '));
 } catch (e) {
   await wk.close();

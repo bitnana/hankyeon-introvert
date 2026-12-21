@@ -284,7 +284,7 @@ try {
   // ───────────────────────── 참가자 설문 QR ─────────────────────────
   step('설문 QR 단추 · 창 (진행 중에 열고 닫기)');
   {
-    const SURVEY_URL = 'https://naver.me/xAfS9KxP';
+    const SURVEY_URL = 'https://naver.me/5ho2oHcm';
     const sqOpen = () => tv.isVisible('#surveyQr');
     const snap = () => G(tv, () => { const g = window.__intro.G; return JSON.stringify([g.code, g.step, g.session, g.players.filter((p) => p.connected).length, g.groups]); });
     const before = await snap();
