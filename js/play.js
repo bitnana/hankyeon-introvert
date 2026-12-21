@@ -3,6 +3,7 @@
 // 입장 후: 위 = 지금 문항 응답창 / 가운데 = 익명 채팅 / 아래 = 원터치 리액션 6개
 import { $, esc, cleanText, peerId, newPeer, keepAwake, REACTIONS, SESSIONS, TYPES, ANSWER_MAX, CHAT_MAX } from './common.js';
 import { ANIMALS, avatar } from './avatars.js';
+import { relayDial, relayOk } from './relay.js';
 
 const ME_KEY = 'introvert-me-v1';
 const NOTE_KEY = 'introvert-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
@@ -54,6 +55,12 @@ let conn = null;
 let gen = 0;
 let retryT = null;
 let openT = null;
+// 예비 통로(js/relay.js): 직접 연결이 RELAY_AFTER 안에 안 열리면 공개 중계 서버를 거쳐 붙는다.
+const RELAY_AFTER = 3000;
+let relay = null; // 예비 통로로 붙는 중이거나 붙어 있는 연결
+let relayT = null;
+let relayTries = 0;
+let offSince = 0; // 연결을 시도하기 시작한 때(붙으면 0)
 let online = false;
 let lastPing = 0;
 let viewKey = null;
@@ -78,10 +85,49 @@ function sendOrWarn(msg) {
 }
 
 function teardown() {
-  try { if (conn) conn.close(); } catch { /* 무시 */ }
-  try { if (peer) peer.destroy(); } catch { /* 무시 */ }
+  const c = conn;
+  const p = peer;
   conn = null;
   peer = null;
+  if (c && c === relay) relay = null;
+  try { if (c) c.close(); } catch { /* 무시 */ }
+  try { if (p) p.destroy(); } catch { /* 무시 */ }
+}
+
+/** 예비 통로 시도까지 모두 그만둔다(첫 화면으로 돌아가거나 멈출 때, 직접 연결로 붙었을 때). */
+function dropRelay() {
+  clearTimeout(relayT);
+  relayT = null;
+  const r = relay;
+  relay = null;
+  if (r && r !== conn) { try { r.close(); } catch { /* 무시 */ } }
+}
+
+/** 직접 연결이 안 열리면 예비 통로로 붙는다. 열쇠 교환이 끝나면 직접 연결 시도를 접고 이 통로로 들어간다. */
+function tryRelay() {
+  relayT = null;
+  if (relay || online || stopped || mode !== 'live' || !relayOk()) return;
+  let r;
+  try { r = relayDial(room, relayTries++); } catch { return; }
+  relay = r;
+  r.on('open', () => {
+    if (relay !== r) { try { r.close(); } catch { /* 무시 */ } return; }
+    // 그 사이 직접 연결이 열렸으면(hello를 이미 보냈으면) 예비 통로는 닫는다.
+    if (online || stopped || mode !== 'live' || (conn && conn.open)) return dropRelay();
+    const my = ++gen;
+    clearTimeout(retryT);
+    retryT = null;
+    clearTimeout(openT);
+    teardown();
+    conn = r;
+    try { r.send({ t: 'hello', key: me.key, epoch: me.epoch || '' }); } catch { /* 닫혔으면 아래 close에서 다시 붙는다 */ }
+    openT = setTimeout(() => { if (my === gen && !online) lost(my); }, 12000);
+  });
+  r.on('data', (m) => { if (conn === r) onData(m); });
+  r.on('close', () => {
+    if (relay === r) relay = null;
+    if (conn === r) { conn = null; lost(gen); } else if (mode === 'live' && !online && !stopped && !relayT) relayT = setTimeout(tryRelay, 1500);
+  });
 }
 
 function connect() {
@@ -92,6 +138,8 @@ function connect() {
   teardown();
   online = false;
   renderNet();
+  if (!offSince) offSince = Date.now();
+  if (!relay && !relayT) relayT = setTimeout(tryRelay, Math.max(0, RELAY_AFTER - (Date.now() - offSince)));
   let p;
   try { p = newPeer(); } catch { return lost(my); }
   peer = p;
@@ -100,8 +148,8 @@ function connect() {
     if (my !== gen) return;
     const c = p.connect(peerId(room), { reliable: true, serialization: 'json' });
     conn = c;
-    c.on('open', () => { if (my === gen) c.send({ t: 'hello', key: me.key, epoch: me.epoch || '' }); });
-    c.on('data', (m) => { if (my === gen) onData(m); });
+    c.on('open', () => { if (my === gen && conn === c) c.send({ t: 'hello', key: me.key, epoch: me.epoch || '' }); });
+    c.on('data', (m) => { if (my === gen && conn === c) onData(m); });
     c.on('close', () => lost(my));
     c.on('error', () => lost(my));
   });
@@ -125,6 +173,7 @@ function stop(text) {
   stopped = text;
   gen++;
   clearTimeout(retryT);
+  dropRelay();
   teardown();
   render();
 }
@@ -135,6 +184,8 @@ function onData(m) {
     case 'offer':
       // 아직 입장 전: TV가 닉네임을 하나 뽑아 줬다
       online = true;
+      offSince = 0;
+      dropRelay(); // 직접 연결로 붙었으면 예비 통로 시도를 접는다(예비 통로로 붙었으면 그대로 둔다)
       hostMissing = false;
       lastPing = Date.now();
       clearTimeout(openT);
@@ -145,6 +196,8 @@ function onData(m) {
       break;
     case 'joined':
       online = true;
+      offSince = 0;
+      dropRelay();
       hostMissing = false;
       lastPing = Date.now();
       clearTimeout(openT);
@@ -166,6 +219,7 @@ function onData(m) {
       S = null;
       offer = null;
       gen++;
+      dropRelay();
       teardown();
       render();
       break;
@@ -201,6 +255,7 @@ function onData(m) {
       try { sessionStorage.setItem(NOTE_KEY, '1'); } catch { /* 무시 */ }
       gen++;
       clearTimeout(retryT);
+      dropRelay();
       teardown();
       location.reload();
       break;
@@ -493,4 +548,4 @@ render();
 if (mode === 'live') connect();
 keepAwake();
 // 자동 테스트·점검용
-window.__play = { get S() { return S; }, get chat() { return chat; }, get offer() { return offer; }, get online() { return online; }, SESSIONS };
+window.__play = { get S() { return S; }, get chat() { return chat; }, get offer() { return offer; }, get online() { return online; }, get via() { return !online ? 'offline' : conn && conn.relay ? 'relay' : 'direct'; }, SESSIONS };

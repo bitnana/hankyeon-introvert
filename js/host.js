@@ -6,6 +6,7 @@ import {
   REACTIONS, SESSIONS, CATS, TYPES, ANSWER_MAX, CHAT_MAX, DB_MAX, Q_TEXT_MAX, OPT_MAX, checkQuestion, parseQuestionsText,
 } from './common.js';
 import { ANIMALS, ADJS, avatar, isAnimal } from './avatars.js';
+import { relayListen, relayOk } from './relay.js';
 
 const DEF = window.INTRO_QUESTIONS || { questions: [], sets: { A: [], B: [] } };
 const SAVE_KEY = 'introvert-host-v1';
@@ -293,7 +294,23 @@ function send(p, msg) {
 }
 const broadcast = (msg) => { for (const p of G.players) if (p.connected) send(p, msg); };
 
+// 예비 통로(js/relay.js): 직접 연결이 안 되는 휴대폰이 공개 중계 서버를 거쳐 들어온다. 방 코드가 바뀌면 다시 연다.
+let relayHost = null;
+let relayCode = '';
+function openRelay() {
+  if (relayCode === G.code && relayHost) return;
+  try {
+    if (relayHost) relayHost.close();
+    relayHost = null;
+    relayCode = G.code;
+    if (relayOk()) relayHost = relayListen(G.code, onConnection);
+  } catch (e) {
+    console.warn('[relay]', e);
+  }
+}
+
 function openPeer(attempt = 0) {
+  openRelay();
   peer = newPeer(peerId(G.code));
   const mine = peer;
   peer.on('open', () => { netOk = true; renderNet(); });

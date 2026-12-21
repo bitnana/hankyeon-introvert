@@ -103,7 +103,8 @@ try {
   await phones[1].click('#chatForm button');
   check('TV 채팅에 닉네임과 함께 보인다', await until(async () => { const t = await tv.textContent('#chatList'); return t.includes('안녕하세요, 조용히 왔어요') && t.includes(nicks[1]); }));
   check('다른 휴대폰에도 보인다', await until(async () => { const t = await phones[4].textContent('#chat'); return t.includes('안녕하세요, 조용히 왔어요') && t.includes(nicks[1]); }));
-  check('내 휴대폰에는 내 말풍선(오른쪽)', (await phones[1].$$('#chat .msg.mine')).length === 1);
+  // 예비 통로(js/relay.js)로 붙은 휴대폰은 조금 늦게 받을 수 있어 기다렸다가 본다
+  check('내 휴대폰에는 내 말풍선(오른쪽)', await until(async () => (await phones[1].$$('#chat .msg.mine')).length === 1), '연결 통로: ' + (await Promise.all(phones.map((p) => p.evaluate(() => window.__play.via)))).join(' '));
   await phones[2].fill('#chatInput', '이 줄은 가려질 거예요');
   await phones[2].press('#chatInput', 'Enter');
   await until(async () => (await tv.textContent('#chatList')).includes('가려질'));

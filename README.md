@@ -47,6 +47,7 @@
 - 참가자를 내보내려면 로비에서 닉네임 카드에 마우스를 올리면 나오는 ✕를 누릅니다.
 - 방 코드를 바꾸고 싶으면 로비의 **새 방**을 누릅니다.
 - 접속에는 인터넷이 필요합니다. TV와 휴대폰이 같은 와이파이일 필요는 없습니다.
+- **직접 연결이 안 되는 휴대폰(일부 iPhone·통신사·와이파이)은 예비 통로로 저절로 붙습니다.** "방에 들어가는 중…"이 몇 초 더 걸릴 뿐 쓰는 방법은 같습니다. TV 화면이 예전에 열어 둔 것이면 한 번 새로고침해야 예비 통로가 켜집니다(참가자 기록은 그대로).
 
 ## 문항 붙여넣기 형식
 
@@ -74,6 +75,8 @@
 
 빌드 없이 그대로 올리는 정적 사이트입니다. TV 브라우저가 방의 주인이 되고, 휴대폰은 [PeerJS](https://peerjs.com/)로 TV에 직접 연결됩니다. 서버에 저장하는 것은 없습니다.
 
+휴대폰과 TV가 3초 안에 직접(WebRTC) 연결되지 못하면 공개 중계 서버(MQTT: broker.emqx.io, broker.hivemq.com)를 거쳐 같은 메시지를 주고받습니다(`js/relay.js`). 내용은 휴대폰과 TV만 아는 열쇠로 암호화합니다(ECDH → AES-GCM). PeerJS 기본 중계(TURN) 서버가 없어져서(2026-12-19 확인) 직접 연결이 안 되는 iPhone 등이 "방에 들어가는 중…"에서 멈추던 문제의 대책입니다.
+
 ```
 index.html      휴대폰 주소로 넘기는 첫 페이지
 play.html       휴대폰 화면      js/play.js   css/play.css
@@ -83,6 +86,7 @@ img/            참가자 설문 QR 그림(survey-qr.png)
 questions.js    기본 40문항과 회차별 기본 5문항
 js/avatars.js   직접 그린 SVG 동물 12종, 닉네임 형용사
 js/common.js    공통 도구, 문항 붙여넣기 해석
+js/relay.js     직접 연결이 안 되는 휴대폰용 예비 통로(공개 MQTT 중계, 암호화)
 docs/shots/     TV·휴대폰 스크린샷
 tests/          자동 테스트
 ```
@@ -104,4 +108,5 @@ BASE_URL=https://bitnana.github.io/hankyeon-introvert SHOTS=0 npm test   # 라�
 
 - `flow.mjs`: 입장 8명과 9번째 거절, 닉네임 중복 없음, 채팅·숨기기·리액션, 회차 A는 오프닝 없이 바로 설문, 설문 응답·공개, 조 편성·이동, 설문 QR 창 열기·닫기, 마무리, 관리자 편집·붙여넣기·랜덤 추천·사진, 참가자 전체 리셋, 회차 B.
 - `layout.mjs`: 가장 긴 문항·보기·답·닉네임을 넣고 TV 1920×1080, 1366×768, 1280×720과 휴대폰 390×844, 360×640에서 넘침·잘림을 검사합니다.
+- `relay-reload.mjs`(`npm test`에는 들어 있지 않음): TV 1대 + 크롬 휴대폰 1대 + 직접 연결을 막은 WebKit iPhone 1대로 입장·채팅·리액션·설문·설문 QR을 확인하고, TV를 새로고침한 뒤에도 기록이 남고 둘 다 다시 붙는지 봅니다. `npx playwright-core install webkit` 후 `node relay-reload.mjs`(라이브 주소는 `BASE_URL=…`). 캡처는 `tests/out/relay/`.
 - 스크린샷은 `docs/shots/`에 저장됩니다(`SHOTS=0`이면 저장하지 않음).
