@@ -1,8 +1,10 @@
 // 기능 점검: TV 1대 + 휴대폰 8대를 실제 PeerJS로 연결해 처음부터 끝까지 진행해 본다.
-// 입장 8명(닉네임 중복 없음) → (회차 A는 오프닝 없이) 설문 응답·공개 → 채팅·리액션 → 조 편성·이동 → 휴식 → 마무리 → 관리자 편집·사진 → 리셋
+// 입장 8명(닉네임 중복 없음) → (회차 A는 오프닝 없이) 설문 응답·공개 → 채팅·리액션 → 조 편성·이동 → 휴식 → 2부 빙고 → 마무리 인사(입력 없음)
+//   → 관리자 편집(문항·사진·빙고 힌트 카드) → 리셋 → 회차 B(사진 오프닝, 마무리 한 줄)
+// 2부 빙고의 자세한 확인(기록러 이어받기·TV 새로고침·WebKit iPhone)은 bingo.mjs 에 있다.
 // 로컬: node flow.mjs / 배포 주소: BASE_URL=https://bitnana.github.io/hankyeon-introvert SHOTS=0 node flow.mjs
 import zlib from 'node:zlib';
-import { setup, sleep, openHost, join, until, G, ADMIN_PASSWORD } from './lib.mjs';
+import { setup, sleep, openHost, join, until, G, ADMIN_PASSWORD, bingoCell, bingoWrite, bingoAgree } from './lib.mjs';
 
 const T = await setup({ port: 8811, shots: 'docs/shots', base: process.env.BASE_URL });
 const { check, step, shot, BASE } = T;
@@ -341,28 +343,63 @@ try {
   check('TV 새로고침 뒤 8명이 다시 붙는다', await until(() => G(tv, () => window.__intro.G.players.filter((p) => p.connected).length === 8), 40000));
   check('설문 응답이 남아 있다', await G(tv, () => window.__intro.G.survey.answers.every((a) => Object.keys(a).length >= 7)));
 
-  // ───────────────────────── 마무리 ─────────────────────────
-  step('마무리: 익명 한 줄 → 카드');
+  // ───────────────────────── 2부 빙고(회차 A) ─────────────────────────
+  step('2부 빙고: 기록러 → 카드 뽑기 → 칸 입력 → 모두 동의 ✅ → 빙고판 공개');
+  check('회차 A 단계 표시: 빙고·마무리가 있고 한 줄 받는 단계는 없다', !!(await tv.$('#steps [data-v="bingo"]')) && !!(await tv.$('#steps [data-v="bye"]')) && !(await tv.$('#steps [data-v="closing"]')));
+  const gOf = (i) => G(tv, (k) => { const I = window.__intro; return I.G.groups.findIndex((g) => g.includes(I.G.players[k].id)); }, i);
+  const ga = await gOf(0);
+  check('쉬는 시간에 휴대폰에서 "내가 기록할게요"', await until(() => phones[0].isVisible('[data-act="bg-claim"]')));
+  await phones[0].click('[data-act="bg-claim"]');
+  check('누른 사람이 그 조의 기록러', await until(() => G(tv, (g) => { const I = window.__intro; return I.recOf(g) === I.G.players[0].id; }, ga)) && await until(async () => (await tv.$$('.rec-tag')).length === 1));
   await next(tv);
-  check('마무리 문구(회차 A): 오늘 가장 공감된 순간 한 줄', (await mainText(tv)).includes('오늘 가장 공감된 순간 한 줄'));
-  await panel(phones[0], 'close');
-  await shot(phones[0], '10-phone-closing');
-  const closes = ['약속 취소 얘기에 다 끄덕일 때', '집에가고싶다 버튼이 제일 웃겼어요', '말 안 해도 편했던 순간', '배터리 방전이 나만이 아니라서', '구석 자리 동지를 만남'];
-  for (let i = 0; i < 5; i++) await line(phones[i], 'close', closes[i]);
-  check('5/8명 작성', await until(async () => (await mainText(tv)).includes('5/8명 작성')));
-  await shot(tv, '10-tv-closing-collect');
+  check('빙고 단계', (await cur(tv)).ph === 'bingo' && (await cur(tv)).st === 'play');
+  for (const p of phones) await panel(p, 'bingo');
+  check('8대 모두 3×3 빙고판', (await Promise.all(phones.map((p) => p.$$('.bcell')))).every((c) => c.length === 9));
+  await phones[1].click('[data-act="bg-draw"]');
+  const hintText = (p) => p.evaluate(() => { const el = document.querySelector('.bg-hint-card:not(.none) b'); return el ? el.textContent : ''; });
+  check('조원이 뽑은 힌트 카드가 같은 조 4명에게 같이 보인다', await until(async () => { const hs = await Promise.all([0, 1, 2, 3].map((i) => hintText(phones[i]))); return !!hs[0] && hs.every((h) => h === hs[0]); }), await hintText(phones[0]));
+  check('다른 조에는 보이지 않는다', (await hintText(phones[4])) === '');
+  check('뽑힌 카드는 기본 힌트 카드 50장 중 하나', await G(tv, (h) => window.__intro.hints().length === 50 && window.__intro.hints().includes(h), await hintText(phones[0])));
+  await phones[2].click('.bcell[data-i="0"]');
+  await sleep(250);
+  check('기록러가 아니면 칸 입력 창이 뜨지 않는다', await phones[2].evaluate(() => document.querySelector('#sheet').hidden));
+  const bingoTexts = ['약속이 취소되면 살짝 좋다', '모임 끝나면 혼자 걷는다', '단톡방은 읽기만 한다'];
+  bingoTexts[0] = await bingoWrite(phones[0], 0, '', { useHint: true });
+  await shot(phones[0], '10-phone-bingo-agree');
+  check('적은 칸은 "확정 전"', await until(async () => { const c = await bingoCell(phones[3], 0); return !!c && c.wr && !c.ok && c.t === bingoTexts[0]; }));
+  await bingoAgree(phones[0]);
+  await bingoWrite(phones[0], 1, bingoTexts[1], { own: true });
+  await bingoAgree(phones[0]);
+  await bingoWrite(phones[0], 2, bingoTexts[2]);
+  await bingoAgree(phones[0]);
+  check('기록러가 "모두 동의 ✅"로 세 칸 확정 → 조원 화면에 빙고 1줄·⭐', await until(async () => { const cs = await Promise.all([0, 1, 2].map((i) => bingoCell(phones[3], i))); return cs.every((c) => c && c.ok && c.ln) && cs[1].star && (await phones[3].textContent('#panel')).includes('빙고 1줄'); }));
+  const playText = await mainText(tv);
+  check('TV 진행 화면: 조별 확정 칸 수·빙고 줄 수만(칸 내용은 안 보임)', await until(() => tv.evaluate((g) => [...document.querySelectorAll(`.bg-card[data-g="${g}"] .bg-stats b`)].map((b) => b.textContent).join(',') === '3,1,1', ga)) && !bingoTexts.some((t) => playText.includes(t)));
+  await shot(tv, '10-tv-bingo-progress');
+  await shot(phones[0], '10-phone-bingo-recorder');
+  await shot(phones[3], '10-phone-bingo-member');
+  await shot(phones[7], '10-phone-bingo-small');
   await next(tv);
-  await tv.click('[data-act="cards-all"]');
-  check('마무리 카드 5장', await until(async () => (await tv.$$('.card.open')).length === 5));
-  const closeShown = await tv.$$eval('.card.open p', (els) => els.map((e) => e.textContent).sort());
-  check('마무리 카드 내용이 맞다', JSON.stringify(closeShown) === JSON.stringify([...closes].sort()));
-  await shot(tv, '10-tv-closing-cards');
+  check('빙고판 공개: 첫 조 판이 크게', (await cur(tv)).st === 'reveal' && (await tv.$$('.bgr-cell')).length === 9 && (await tv.textContent('.bgr-title')).includes('1조'));
+  await tv.click(`.bgr-tabs [data-g="${ga}"]`);
+  check('공개 화면에 적은 내용 3칸', await until(async () => { const t = await tv.$$eval('.bgr-cell span:not(.bgr-none)', (els) => els.map((e) => e.textContent)); return JSON.stringify(t) === JSON.stringify(bingoTexts); }));
+  await tv.click('.bgr-cell[data-i="1"]');
+  check('칸을 누르면 하이라이트', await until(() => tv.evaluate(() => document.querySelector('.bgr-cell[data-i="1"]').classList.contains('hl'))));
+  await shot(tv, '10-tv-bingo-reveal');
+  await tv.click('.bgr-tabs [data-g="0"]');
+
+  // ───────────────────────── 마무리(회차 A): 입력 없이 인사만 ─────────────────────────
+  step('마무리: 한 줄 입력 없이 인사 화면만');
   await next(tv);
-  check('끝인사 화면', (await cur(tv)).ph === 'bye' && (await mainText(tv)).includes('고마워요'));
-  check('휴대폰 끝인사', await until(async () => (await phones[0].textContent('#panel')).includes('오늘 고마웠어요')));
+  check('공개는 조마다 넘어간다(2조 판)', (await cur(tv)).st === 'reveal' && (await tv.textContent('.bgr-title')).includes('2조'));
+  await next(tv);
+  check('마무리 인사 화면: 정각에 깔끔하게 해산', (await cur(tv)).ph === 'bye' && (await mainText(tv)).includes('고마워요') && (await mainText(tv)).includes('정각에 깔끔하게 해산'));
+  check('"오늘 가장 공감된 순간 한 줄"은 어디에도 없다', !(await tv.evaluate(() => document.body.innerText)).includes('공감된 순간') && !(await phones[0].evaluate(() => document.body.innerText)).includes('공감된 순간'));
+  check('휴대폰 마무리: 인사만, 입력 칸 없음', await until(async () => (await phones[0].textContent('#panel')).includes('오늘 고마웠어요')) && (await phones[0].$$('#lineInput')).length === 0);
   await shot(tv, '11-tv-bye');
+  await shot(phones[0], '11-phone-bye');
   await tv.keyboard.press('ArrowLeft');
-  check('← 키로 이전 단계', (await cur(tv)).ph === 'closing');
+  check('← 키로 이전 단계(빙고판 공개)', (await cur(tv)).ph === 'bingo' && (await cur(tv)).st === 'reveal');
   await tv.click('#steps [data-v="groups"]');
   check('위쪽 단계 표시를 눌러 조 편성으로', (await cur(tv)).ph === 'groups' && await G(tv, () => window.__intro.G.groups.every((g) => g.length === 4)));
 
@@ -443,6 +480,40 @@ try {
   await tv.setInputFiles('#photoFile', { name: 'winter.png', mimeType: 'image/png', buffer: png(1200, 800, [111, 142, 163]) });
   check('사진을 올리면 이 브라우저에 저장된다', await until(() => tv.evaluate(() => (localStorage.getItem('introvert-photo-v1') || '').startsWith('data:image/jpeg') && !!document.querySelector('.photo-ed img'))));
   await shot(tv, '13-tv-editor-set-b-photo');
+  // 빙고 힌트 카드(회차 A 2부)
+  const hintN = () => G(tv, () => window.__intro.hints().length);
+  await tv.click('[data-act="ed-tab"][data-v="hints"]');
+  check('빙고 힌트 카드 탭: 기본 50장', (await hintN()) === 50 && (await tv.$$('.hint-list li')).length === 50);
+  await shot(tv, '13-tv-editor-hints');
+  await tv.click('[data-act="hint-add"]');
+  await tv.click('#hintForm button.btn-primary');
+  check('빈 카드는 저장되지 않는다', await tv.isVisible('#hintForm .ed-err'));
+  await tv.fill('#hintForm [name=text]', '귤은 한 번에 다섯 개 먹는다');
+  await tv.click('#hintForm button.btn-primary');
+  check('카드 추가(51장)', await until(async () => (await hintN()) === 51 && await G(tv, () => window.__intro.hints()[50] === '귤은 한 번에 다섯 개 먹는다')));
+  await tv.click('[data-act="hint-edit"][data-i="50"]');
+  await tv.fill('#hintForm [name=text]', '귤은 앉은자리에서 다섯 개 먹는다');
+  await tv.click('#hintForm button.btn-primary');
+  check('카드 수정', await until(() => G(tv, () => window.__intro.hints()[50] === '귤은 앉은자리에서 다섯 개 먹는다')));
+  await tv.click('[data-act="hint-del"][data-i="0"]');
+  check('카드 삭제(50장)', await until(async () => (await hintN()) === 50 && await G(tv, () => !window.__intro.hints().includes('전화보다 문자가 편하다'))));
+  await tv.click('[data-act="hint-paste"]');
+  await tv.fill('#hintPasteText', ['1. 이불 밖은 위험하다', '2) 카톡 답장을 미루다 잊는다', '- 집에서 혼자 노래한다 / 엘리베이터 거울을 본다', '# 메모 줄', '혼밥이 편하다', '너무 긴 카드 '.repeat(8)].join('\n'));
+  check('붙여넣기: 번호·글머리를 떼고 " / "도 나눠 5장으로 읽고, 긴 줄은 알려 준다', await until(async () => { const t = await tv.textContent('#hintPasteStatus'); return t.includes('5장') && t.includes('6번째 줄'); }), (await tv.textContent('#hintPasteStatus')).trim().replace(/\s+/g, ' '));
+  await shot(tv, '13-tv-editor-hints-paste');
+  await tv.click('[data-act="hint-paste-add"]');
+  check('붙여넣기 추가: 이미 있는 카드는 건너뛰고 4장 추가(54장)', await until(async () => (await hintN()) === 54 && await G(tv, () => { const h = window.__intro.hints(); return h.includes('이불 밖은 위험하다') && h.includes('엘리베이터 거울을 본다') && h.filter((t) => t === '혼밥이 편하다').length === 1; })));
+  await tv.click('[data-act="hint-paste"]');
+  await tv.fill('#hintPasteText', '카드 하나\n카드 둘\n카드 셋');
+  await tv.click('[data-act="hint-paste-replace"]');
+  check('붙여넣기로 전체 교체(3장) + 로비 표시', await until(async () => (await hintN()) === 3) && await until(async () => (await tv.textContent('#setStatus')).includes('빙고 카드 3장')));
+  await tv.reload();
+  await tv.waitForFunction(() => window.__intro);
+  check('고친 힌트 카드도 새로고침 뒤 그대로', (await hintN()) === 3);
+  await tv.click('[data-act="ed-open"]');
+  await tv.click('[data-act="ed-tab"][data-v="hints"]');
+  await tv.click('[data-act="hint-default"]');
+  check('기본 카드로 되돌리기(50장)', await until(async () => (await hintN()) === 50 && await G(tv, () => window.__intro.hints()[0] === '전화보다 문자가 편하다')));
   await tv.click('[data-act="ed-close"]');
   // 저장 확인: 새로고침해도 남는다
   const setsBefore = await G(tv, () => JSON.stringify([window.__intro.setIds('A'), window.__intro.setIds('B'), window.__intro.db().length]));
@@ -460,7 +531,7 @@ try {
   check('취소하면 그대로', await G(tv, () => window.__intro.G.players.length === 8));
   await tv.click('[data-act="reset"]');
   await tv.click('[data-act="cf-yes"]');
-  check('리셋: 참가자·응답·채팅·조가 비워진다', await until(() => G(tv, () => { const g = window.__intro.G; return g.players.length === 0 && g.chat.length === 0 && !g.survey && !g.groups && g.step === 0; })));
+  check('리셋: 참가자·응답·채팅·조가 비워진다', await until(() => G(tv, () => { const g = window.__intro.G; return g.players.length === 0 && g.chat.length === 0 && !g.survey && !g.groups && !g.bingo && g.step === 0; })));
   check('방 코드는 그대로', (await G(tv, () => window.__intro.G.code)) === code);
   check('고친 문항·사진은 그대로', (await G(tv, () => JSON.stringify([window.__intro.setIds('A'), window.__intro.setIds('B'), window.__intro.db().length]))) === setsBefore && await G(tv, () => !!window.__intro.photo));
   check('모든 휴대폰이 닉네임 뽑기 화면으로 돌아간다', await until(async () => { for (const p of phones) if (!(await p.isVisible('#nick'))) return false; return true; }, 30000));
@@ -492,8 +563,25 @@ try {
   await tv.click('#steps [data-v="break"]');
   check('회차 B의 2부 제목: 조용한 그림·협동 게임', (await mainText(tv)).includes('조용한 그림·협동 게임'));
   await shot(tv, '16-tv-break-b');
+  check('회차 B에는 빙고 단계가 없다(그대로)', !(await tv.$('#steps [data-v="bingo"]')) && await G(tv, () => window.__intro.steps().every((s) => s.ph !== 'bingo')));
+  check('회차 B 휴대폰에는 기록러 단추가 없다', (await phones[0].$$('[data-act="bg-claim"]')).length === 0);
   await tv.click('#steps [data-v="closing"]');
   check('회차 B의 마무리 문구: 오늘 게임 명장면·키워드 한 줄', (await mainText(tv)).includes('오늘 게임 명장면·키워드 한 줄'));
+  // 회차 B의 마무리 한 줄(이번에 바꾸지 않은 부분): 받기 → 카드 공개 → 끝인사
+  await panel(phones[0], 'close');
+  await shot(phones[0], '17-phone-closing-b');
+  const closes = ['아무 말 없이 통한 카드', '집에가고싶다 버튼이 제일 웃겼어요', '말 안 해도 편했던 순간', '그림 실력은 비밀', '구석 자리 동지를 만남'];
+  for (let i = 0; i < 5; i++) await line(phones[i], 'close', closes[i]);
+  check('회차 B 마무리: 5/8명 작성', await until(async () => (await mainText(tv)).includes('5/8명 작성')));
+  await shot(tv, '17-tv-closing-collect-b');
+  await next(tv);
+  await tv.click('[data-act="cards-all"]');
+  check('회차 B 마무리 카드 5장', await until(async () => (await tv.$$('.card.open')).length === 5));
+  const closeShown = await tv.$$eval('.card.open p', (els) => els.map((e) => e.textContent).sort());
+  check('회차 B 마무리 카드 내용이 맞다', JSON.stringify(closeShown) === JSON.stringify([...closes].sort()));
+  await shot(tv, '17-tv-closing-cards-b');
+  await next(tv);
+  check('회차 B 끝인사 화면(그대로)', (await cur(tv)).ph === 'bye' && (await mainText(tv)).includes('고마워요') && !(await mainText(tv)).includes('정각에'));
 
   // 기본 문항으로 되돌리기(다음 테스트·실제 진행에 영향이 없게 이 브라우저 것만)
   await tv.click('[data-act="lobby"]');

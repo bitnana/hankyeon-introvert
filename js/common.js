@@ -44,9 +44,13 @@ export const REACTIONS = [
   { e: '🏠', l: '집에가고싶다' },
 ];
 
-/** 회차: 1부 화면은 같고 오프닝·2부 제목·마무리 문구만 다르다. cats 는 '랜덤 추천'이 먼저 보는 카테고리. */
+/**
+ * 회차: 1부 화면은 같고 오프닝·2부·마무리만 다르다. cats 는 '랜덤 추천'이 먼저 보는 카테고리.
+ * 회차 A는 2부 빙고를 휴대폰으로 하고(js/bingo.js), 마무리는 입력 없이 인사 화면만 띄운다.
+ * 회차 B는 마무리에서 익명 한 줄(closing)을 받는다.
+ */
 export const SESSIONS = {
-  A: { name: '공감 빙고편', part2: '비밀의 공통점 빙고', closing: '오늘 가장 공감된 순간 한 줄', closingHint: '예) 약속 취소 얘기에 다 같이 끄덕였을 때', cats: ['A', 'B', 'D'] },
+  A: { name: '공감 빙고편', part2: '비밀의 공통점 빙고', cats: ['A', 'B', 'D'] },
   B: { name: '조용한 게임편', part2: '조용한 그림·협동 게임', closing: '오늘 게임 명장면·키워드 한 줄', closingHint: '예) 아무 말 없이 다 통했던 그 카드', cats: ['B', 'C'] },
 };
 
@@ -61,7 +65,7 @@ const TYPE_BY_LABEL = { 객관식: 'choice', 밸런스: 'balance', 주관식: 't
 
 export const Q_TEXT_MAX = 60; // 질문
 export const OPT_MAX = 24; // 보기 하나
-export const ANSWER_MAX = 40; // 주관식 답·마무리 한 줄
+export const ANSWER_MAX = 40; // 주관식 답·(회차 B) 마무리 한 줄
 export const CHAT_MAX = 60; // 채팅 한 줄
 export const DB_MAX = 300; // 문항 DB 최대 개수
 export const BALANCE_DEFAULT_TEXT = '둘 중 하나만 고른다면?';

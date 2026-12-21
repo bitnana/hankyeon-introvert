@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/play.css">
+  <link rel="stylesheet" href="css/common.css?v=bingo1">
+  <link rel="stylesheet" href="css/play.css?v=bingo1">
 </head>
 <body class="phone">
   <!-- 입장 전: 방 코드 → 닉네임·아바타 고르기 -->
@@ -29,6 +29,8 @@
       <button class="btn btn-primary" aria-label="보내기">전송</button>
     </form>
     <nav id="reacts" aria-label="리액션"></nav>
+    <!-- 2부 빙고: 기록러가 칸을 눌렀을 때 뜨는 입력·확정 창 -->
+    <div id="sheet" hidden></div>
   </div>
 
   <div id="net" hidden></div>
@@ -36,6 +38,6 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="config.js"></script>
-  <script type="module" src="js/play.js?v=relay1"></script>
+  <script type="module" src="js/play.js?v=bingo1"></script>
 </body>
 </html>

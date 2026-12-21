@@ -1,9 +1,11 @@
 // 한켠 내향인 소셜링 · 참가자(휴대폰) 화면
 // 실명은 받지 않는다. TV(호스트)가 뽑아 준 형용사+동물 닉네임과 내가 고른 아바타로 들어간다.
 // 입장 후: 위 = 지금 문항 응답창 / 가운데 = 익명 채팅 / 아래 = 원터치 리액션 6개
-import { $, esc, cleanText, peerId, newPeer, keepAwake, REACTIONS, SESSIONS, TYPES, ANSWER_MAX, CHAT_MAX } from './common.js';
+// 회차 A 2부: 위 응답창이 우리 조 빙고판이 된다(기록러만 칸을 적고 '모두 동의 ✅'로 확정, 카드 뽑기는 누구나).
+import { $, esc, cleanText, sizeClass, peerId, newPeer, keepAwake, REACTIONS, SESSIONS, TYPES, ANSWER_MAX, CHAT_MAX } from './common.js';
 import { ANIMALS, avatar } from './avatars.js';
 import { relayDial, relayOk } from './relay.js';
+import { CELL_MAX, boardStats } from './bingo.js';
 
 const ME_KEY = 'introvert-me-v1';
 const NOTE_KEY = 'introvert-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
@@ -63,6 +65,7 @@ let relayTries = 0;
 let offSince = 0; // 연결을 시도하기 시작한 때(붙으면 0)
 let online = false;
 let lastPing = 0;
+let stateV = 0; // 마지막으로 받은 화면 상태의 번호(TV의 ping에 실린 번호와 다르면 다시 달라고 한다)
 let viewKey = null;
 let viewHtml = null;
 let panelKey = '';
@@ -70,6 +73,13 @@ let panelHtml = null;
 let editing = false; // 이미 낸 답을 고치는 중
 let chat = []; // { id, pid, nick, av, text, hid }
 let lastReact = 0;
+// 2부 빙고
+let sheet = null; // 기록러가 연 칸: { i, edit, wait: 방금 보낸 내용 { t, own } }
+let sheetHtmlNow = null;
+let waitT = null;
+let lastDraw = 0;
+let seenHint = -1; // 마지막으로 본 힌트 카드 번호(새 카드가 오면 톡 튀게)
+let seenLines = -1; // 마지막으로 본 빙고 줄 수(늘면 알림)
 
 // ───────────────────────── 통신 ─────────────────────────
 function send(msg) {
@@ -226,6 +236,8 @@ function onData(m) {
     case 'state':
       if (!S || S.ph !== m.ph || S.st !== m.st || (S.q && m.q && S.q.qi !== m.q.qi)) editing = false;
       S = m;
+      stateV = m.sv || 0;
+      bingoNews();
       render();
       break;
     case 'chatlog':
@@ -246,7 +258,8 @@ function onData(m) {
     }
     case 'ping':
       lastPing = Date.now();
-      send({ t: 'pong' });
+      // TV가 마지막으로 보낸 화면 상태를 못 받았으면(중계 서버에서 빠졌으면) 다시 달라고 한다.
+      send(m.sv && m.sv !== stateV ? { t: 'pong', need: 1 } : { t: 'pong' });
       break;
     case 'reset':
       // 관리자가 '참가자 전체 리셋'을 눌렀다(또는 리셋 전 기록으로 다시 붙으려 했다).
@@ -355,7 +368,7 @@ function panelView() {
   const q = S.q;
   if (!q) {
     if (S.ph === 'lobby') return ['lobby', quiet('🌙', '입장 완료!', '곧 시작해요. 호스트 화면을 봐 주세요.')];
-    if (S.ph === 'bye') return ['bye', quiet('🏠', '오늘 고마웠어요', '조심히, 조용히 들어가요.')];
+    if (S.ph === 'bye') return ['bye', quiet('🏠', '오늘 고마웠어요', S.sess === 'A' ? '정각에 깔끔하게 해산! 조심히, 조용히 들어가요.' : '조심히, 조용히 들어가요.')];
     return ['idle', quiet('👀', '호스트 화면을 봐 주세요')];
   }
   if (q.kind === 'photo') return ['photo', quiet('🖼', '화면의 사진을 봐 주세요', '떠오르는 단어 하나를 아래 채팅에 적어 주세요.')];
@@ -363,10 +376,12 @@ function panelView() {
     if (!q.no) return ['grp', quiet('🪑', '조를 정하는 중이에요', '호스트 화면을 봐 주세요.')];
     return ['grp', `<div class="grp-card">
       <p class="grp-me">나는 <b>${q.no}조</b>${q.brk ? ` <small>테이블 ${q.no}</small>` : ''}</p>
-      <div class="grp-mates">${q.members.map((m) => `<span class="mate ${m.me ? 'me' : ''}">${avatar(m.av)}${esc(m.nick)}</span>`).join('')}</div>
+      <div class="grp-mates">${q.members.map((m) => `<span class="mate ${m.me ? 'me' : ''}">${avatar(m.av)}${esc(m.nick)}${m.rec ? ' ✏️' : ''}</span>`).join('')}</div>
       <p class="p-hint">${q.brk ? `잠깐 쉬고, 2부 <b>${esc(q.part2)}</b>에서 만나요.` : '2부에서 같은 테이블에 앉아요.'}</p>
+      ${q.rec ? recRow(q.rec) : ''}
     </div>`];
   }
+  if (q.kind === 'bingo') return bingoView(q);
   if (q.kind === 'close') {
     if (S.st !== 'collect') return ['close-r', quiet('💌', '한 줄 카드가 화면에 나오고 있어요')];
     if (q.mine && !editing) return ['close-d', done('익명으로 보냈어요', q.mine)];
@@ -389,6 +404,93 @@ function panelView() {
     <div class="opts ${q.type} ${q.type === 'choice' && q.opts.every((o) => [...o].length <= 8) ? 'two' : ''}">${q.opts.map((o, i) => `<button class="opt ${q.mine === i ? 'on' : ''}" data-act="ans" data-i="${i}">${q.type === 'balance' ? `<i>${i ? 'B' : 'A'}</i>` : ''}<span>${esc(o)}</span></button>`).join('')}</div>`];
 }
 
+// ───────────────────────── 2부 빙고(회차 A) ─────────────────────────
+/** 기록러 줄: 누가 기록러인지, 내가 맡을 수 있으면 단추 */
+function recRow(r) {
+  if (r.me) return '<div class="bg-rec me"><span>✏️ 내가 <b>기록러</b>예요</span><button class="btn btn-ghost btn-xs" data-act="bg-unrec">그만하기</button></div>';
+  if (r.nick && !r.can) return `<div class="bg-rec"><span>✏️ 기록러 <b>${esc(r.nick)}</b></span></div>`;
+  if (r.nick) return `<div class="bg-rec gone"><span>✏️ 기록러 <b>${esc(r.nick)}</b> <small>연결 끊김</small></span><button class="btn btn-primary btn-xs" data-act="bg-claim">이어서 내가 기록할게요</button></div>`;
+  return '<div class="bg-rec none"><span>기록러 한 명을 정해요</span><button class="btn btn-primary btn-xs" data-act="bg-claim">✏️ 내가 기록할게요</button></div>';
+}
+const cellSize = (t) => sizeClass(t, [[8, 'lg'], [15, 'md'], [99, 'sm']]);
+
+function bingoView(q) {
+  const play = S.st === 'play';
+  const st = boardStats(q.cells);
+  const head = `<div class="bg-head"><span class="p-label">2부 · ${esc(q.part2)}</span><span class="bg-score">확정 <b>${st.ok}</b>/9${st.lines.length ? ` · <em>빙고 ${st.lines.length}줄 🎉</em>` : ''}</span></div>`;
+  const tap = play && q.rec.me;
+  const board = `<ol class="bg-board ${tap ? 'mine' : ''}">${q.cells.map((c, i) => `<li><button class="bcell ${c ? (c.ok ? 'ok' : 'wr') : 'empty'} ${st.inLine.has(i) ? 'ln' : ''}" data-act="bg-cell" data-i="${i}" aria-label="${i + 1}번 칸">${c
+    ? `<span class="bc-t ${cellSize(c.t)}">${esc(c.t)}</span><em class="bc-s">${c.own ? '<i class="bc-star">⭐</i> ' : ''}${c.ok ? '✓ 확정' : '확정 전'}</em>`
+    : `<span class="bc-plus">${tap ? '＋' : ''}</span>`}</button></li>`).join('')}</ol>`;
+  if (!play) return ['bingo-r', `${head}${quiet('📣', '호스트가 빙고판을 읽어 주고 있어요', 'TV 화면을 봐 주세요.')}${board}`];
+  const hint = `<div class="bg-hint"><div class="bg-hint-card ${q.hint ? '' : 'none'}">${q.hint
+    ? `<small>힌트 카드 ${q.hint.n}${q.hint.by ? ` · ${esc(q.hint.by)}</small>` : '</small>'}<b>${esc(q.hint.t)}</b>`
+    : '<small>힌트 카드</small><b>막히면 카드를 뽑아 보세요</b>'}</div><button class="btn btn-line bg-draw" data-act="bg-draw">🃏 카드<br>뽑기</button></div>`;
+  const tip = q.rec.me ? '칸을 눌러 적고, 조원에게 물어본 뒤 <b>모두 동의 ✅</b>를 눌러요.'
+    : q.rec.nick ? '칸은 기록러가 적어요. 카드 뽑기는 누구나! 모두 “나도 그래!” 하는 것만 적어요.'
+      : '한 명이 <b>내가 기록할게요</b>를 누르면 칸을 적을 수 있어요.';
+  return ['bingo', `${head}${recRow(q.rec)}${hint}${board}<p class="p-hint">${tip}</p>`];
+}
+
+/** 새 상태가 왔을 때: 입력 창 정리, 빙고 줄이 늘었으면 알림 */
+function bingoNews() {
+  const q = S && S.q;
+  if (!q || q.kind !== 'bingo') { sheet = null; seenLines = -1; seenHint = -1; return; }
+  if (S.st !== 'play' || !q.rec.me) sheet = null;
+  if (sheet && sheet.wait && q.cells[sheet.i] && q.cells[sheet.i].t === sheet.wait.t) sheet.wait = null;
+  const n = boardStats(q.cells).lines.length;
+  if (seenLines >= 0 && n > seenLines) toast(`🎉 빙고! ${n}줄 완성`);
+  seenLines = n;
+}
+
+/** 기록러가 칸을 눌렀을 때 뜨는 창: 빈 칸이면 입력, 적힌 칸이면 '모두 동의 ✅'·고치기·지우기 */
+function sheetView() {
+  const q = S.q;
+  const i = sheet.i;
+  const c = sheet.wait ? { ...sheet.wait, ok: false } : q.cells[i];
+  const head = `<div class="sh-head"><b>${i + 1}번 칸</b><button class="sh-x" data-act="bg-close" aria-label="닫기">✕</button></div>`;
+  if (sheet.edit || !c) {
+    return `<div class="sh-box">${head}
+      <form id="cellForm" class="sh-form" autocomplete="off">
+        <input id="cellInput" maxlength="${CELL_MAX}" value="${esc(c ? c.t : '')}" placeholder="우리 조 모두의 공통점 (${CELL_MAX}자까지)" autocomplete="off" enterkeyhint="done">
+        ${q.hint ? `<button type="button" class="btn btn-line btn-sm sh-use" data-act="bg-usehint">🃏 카드 내용 넣기 <small>${esc(q.hint.t)}</small></button>` : ''}
+        <label class="sh-star"><input id="cellOwn" type="checkbox" ${c && c.own ? 'checked' : ''}><span>⭐ 힌트 없이 직접 찾았어요</span></label>
+        <p class="p-hint">나이·사는 곳·직업 같은 호구조사는 빼고, 모두 “나도 그래!” 하는 것만 적어요.</p>
+        <button class="btn btn-primary btn-block">적기</button>
+      </form></div>`;
+  }
+  return `<div class="sh-box">${head}
+    <p class="sh-text ${c.ok ? 'ok' : ''}">${esc(c.t)}${c.own ? ' <i>⭐</i>' : ''}</p>
+    ${c.ok
+    ? '<p class="sh-done">✅ 모두 동의한 칸이에요</p>'
+    : '<p class="p-hint">조원에게 “다들 그래요?” 하고 물어본 뒤 눌러요.</p><button class="btn btn-primary btn-block" data-act="bg-ok">모두 동의 ✅</button>'}
+    <div class="sh-row">
+      <button class="btn btn-ghost btn-sm" data-act="bg-edit">✏️ 고치기</button>
+      <button class="btn btn-ghost btn-sm" data-act="bg-own" data-on="${c.own ? 0 : 1}">${c.own ? '⭐ 빼기' : '⭐ 직접 찾았어요'}</button>
+      ${c.ok ? '<button class="btn btn-ghost btn-sm" data-act="bg-unok">확정 취소</button>' : ''}
+      <button class="btn btn-ghost btn-sm del" data-act="bg-clear">🗑 지우기</button>
+    </div></div>`;
+}
+
+function renderSheet() {
+  const el = $('#sheet');
+  const open = !!(sheet && S && S.q && S.q.kind === 'bingo');
+  el.hidden = !open;
+  if (!open) { sheetHtmlNow = null; el.innerHTML = ''; return; }
+  const html = sheetView();
+  if (html === sheetHtmlNow) return;
+  // 적는 중에 다른 사람이 카드를 뽑아 화면이 다시 그려져도 쓰던 글이 사라지지 않게
+  const typing = $('#cellInput') ? { v: $('#cellInput').value, own: $('#cellOwn').checked, focus: document.activeElement === $('#cellInput') } : null;
+  sheetHtmlNow = html;
+  el.innerHTML = html;
+  if (typing && $('#cellInput')) {
+    $('#cellInput').value = typing.v;
+    $('#cellOwn').checked = typing.own;
+    if (typing.focus) $('#cellInput').focus();
+  }
+}
+const closeSheet = () => { sheet = null; clearTimeout(waitT); renderSheet(); };
+
 function renderPanel() {
   const [key, html] = panelView();
   const el = $('#panel');
@@ -402,6 +504,10 @@ function renderPanel() {
     el.classList.toggle('fresh', fresh);
     if (typing != null && $('#lineInput')) $('#lineInput').value = typing;
     if (fresh) el.scrollTop = 0;
+    // 새 힌트 카드가 오면 톡 튀게 보여 준다
+    const hn = S.q && S.q.kind === 'bingo' && S.q.hint ? S.q.hint.n : 0;
+    if (hn && seenHint >= 0 && hn !== seenHint && $('.bg-hint-card', el)) $('.bg-hint-card', el).classList.add('pop');
+    seenHint = hn;
   }
   el.dataset.view = key;
 }
@@ -453,7 +559,9 @@ function render() {
     $('#topNick').textContent = S.you.nick;
     $('#topGrp').hidden = !S.grp;
     $('#topGrp').textContent = S.grp ? `${S.grp}조` : '';
+    $('#room').dataset.ph = S.ph;
     renderPanel();
+    renderSheet();
     if (viewKey !== 'room') { viewKey = 'room'; viewHtml = null; renderChat(true); }
   } else {
     let key;
@@ -481,6 +589,7 @@ function render() {
 
 // ───────────────────────── 누르기·입력 ─────────────────────────
 document.addEventListener('click', (e) => {
+  if (e.target.id === 'sheet') return closeSheet(); // 창 바깥(어두운 곳)을 누르면 닫는다
   const r = e.target.closest('.react');
   if (r) { keepAwake(); return react(r); }
   const b = e.target.closest('[data-act]');
@@ -500,7 +609,37 @@ document.addEventListener('click', (e) => {
   if (act === 'edit') { editing = true; renderPanel(); const i = $('#lineInput'); if (i) i.focus(); return; }
   if (act === 'ans') {
     if (sendOrWarn({ t: 'ans', qi: q.qi, v: Number(b.dataset.i) })) editing = false;
+    return;
   }
+  // ── 2부 빙고 ──
+  if (act === 'bg-claim') { sendOrWarn({ t: 'bg', a: 'rec', on: true }); return; }
+  if (act === 'bg-unrec') { if (sendOrWarn({ t: 'bg', a: 'rec', on: false })) closeSheet(); return; }
+  if (act === 'bg-draw') {
+    const now = Date.now();
+    if (now - lastDraw < 700) return; // 연타로 카드가 건너뛰지 않게
+    if (sendOrWarn({ t: 'bg', a: 'draw' })) lastDraw = now;
+    return;
+  }
+  if (q.kind !== 'bingo' || S.st !== 'play') return;
+  if (act === 'bg-cell') {
+    if (!q.rec.me) return toast(q.rec.nick && !q.rec.can ? `칸은 기록러(${q.rec.nick})가 적어요.` : '먼저 “내가 기록할게요”를 눌러 기록러를 정해요.');
+    const i = Number(b.dataset.i);
+    sheet = { i, edit: !q.cells[i], wait: null };
+    renderSheet();
+    if (sheet.edit && $('#cellInput')) $('#cellInput').focus();
+    return;
+  }
+  if (!sheet) return;
+  if (act === 'bg-close') return closeSheet();
+  if (act === 'bg-edit') { sheet.edit = true; renderSheet(); if ($('#cellInput')) $('#cellInput').focus(); return; }
+  if (act === 'bg-usehint') {
+    if (q.hint && $('#cellInput')) { $('#cellInput').value = [...q.hint.t].slice(0, CELL_MAX).join(''); $('#cellOwn').checked = false; }
+    return;
+  }
+  if (act === 'bg-ok') { if (sendOrWarn({ t: 'bg', a: 'ok', i: sheet.i, on: true })) closeSheet(); return; }
+  if (act === 'bg-unok') { sendOrWarn({ t: 'bg', a: 'ok', i: sheet.i, on: false }); return; }
+  if (act === 'bg-own') { sendOrWarn({ t: 'bg', a: 'own', i: sheet.i, on: b.dataset.on === '1' }); return; }
+  if (act === 'bg-clear') { if (sendOrWarn({ t: 'bg', a: 'clear', i: sheet.i })) closeSheet(); }
 });
 
 document.addEventListener('submit', (e) => {
@@ -519,6 +658,20 @@ document.addEventListener('submit', (e) => {
     const text = cleanText(input.value, CHAT_MAX);
     if (!text) return;
     if (sendOrWarn({ t: 'chat', text })) input.value = '';
+    return;
+  }
+  if (id === 'cellForm' && sheet && S && S.q && S.q.kind === 'bingo') {
+    const text = cleanText($('#cellInput').value, CELL_MAX);
+    if (!text) return toast('공통점을 한 줄 적어 주세요.');
+    const own = $('#cellOwn').checked;
+    if (sendOrWarn({ t: 'bg', a: 'set', i: sheet.i, text, own })) {
+      $('#cellInput').blur();
+      // TV가 받아 돌려줄 때까지 방금 적은 내용을 먼저 보여 준다(바로 '모두 동의 ✅'를 누를 수 있게)
+      sheet = { i: sheet.i, edit: false, wait: { t: text, own } };
+      clearTimeout(waitT);
+      waitT = setTimeout(() => { if (sheet && sheet.wait) { sheet.wait = null; renderSheet(); } }, 4000);
+      renderSheet();
+    }
     return;
   }
   if (id === 'lineForm' && S && S.q) {

@@ -7,14 +7,16 @@ import {
 } from './common.js';
 import { ANIMALS, ADJS, avatar, isAnimal } from './avatars.js';
 import { relayListen, relayOk } from './relay.js';
+import { HINTS, HINTS_MAX, HINT_MAX, CELL_MAX, boardStats, checkHint, parseHints } from './bingo.js';
 
 const DEF = window.INTRO_QUESTIONS || { questions: [], sets: { A: [], B: [] } };
 const SAVE_KEY = 'introvert-host-v1';
-const CONTENT_KEY = 'introvert-content-v1'; // 관리자가 고친 문항 DB·회차별 5문항(리셋·새 방에도 남는다)
+const CONTENT_KEY = 'introvert-content-v1'; // 관리자가 고친 문항 DB·회차별 5문항·빙고 힌트 카드(리셋·새 방에도 남는다)
 const PHOTO_KEY = 'introvert-photo-v1'; // 회차 B 오프닝 사진(이 브라우저에만)
 const SAVE_MAX_AGE = 8 * 60 * 60 * 1000;
 const CHAT_KEEP = 200;
 const CHAT_SHOW = 60;
+const REC_GRACE = 10000; // 기록러가 끊긴 지 이만큼 지나야 다른 조원이 이어받을 수 있다(잠깐 끊긴 것은 기다린다)
 
 let G = null;
 const conns = new Map(); // 참가자 id → PeerJS 연결
@@ -40,7 +42,8 @@ function freshState(code) {
     players: [], // { id, key, nick, av, connected, lastSeen }
     survey: null, // { sig, qs, answers: [{id: 값}], order: [[id…]], shown: [n] }
     groups: null, // [[id…], [id…]]
-    closing: { answers: {}, order: [], shown: 0 },
+    closing: { answers: {}, order: [], shown: 0 }, // 회차 B 마무리 한 줄
+    bingo: null, // 회차 A 2부 빙고: { boards: [{ rec, cells: [null | { t, own, ok }], hint, hintBy, hintN, seen }], show: { g, hl } }
     chat: [], // { id, pid, nick, av, text, hid, ph }
     chatSeq: 1,
     reacts: REACTIONS.map(() => 0), // 지금 단계에서 받은 리액션 수
@@ -128,19 +131,34 @@ function ownDb() {
 }
 const newId = () => 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+// 2부 빙고 힌트 카드: 관리자가 고친 것이 있으면 그것, 없으면 기본 50장
+const validHints = (a) => Array.isArray(a) && a.length > 0 && a.every((t) => typeof t === 'string' && !checkHint(t).err);
+const hints = () => (validHints(custom.hints) ? custom.hints : HINTS);
+/** 카드를 고치기 전에 기본 카드를 내 것으로 복사해 둔다. */
+function ownHints() {
+  if (!validHints(custom.hints)) custom.hints = [...HINTS];
+  return custom.hints;
+}
+
 let photo = '';
 try { photo = localStorage.getItem(PHOTO_KEY) || ''; } catch { /* 무시 */ }
 
 // ───────────────────────── 진행 단계 ─────────────────────────
-// 로비 → (회차 B만) 오프닝 → 설문(문항마다 응답 받기 → 결과 공개) → 조 편성 → 휴식·2부 안내 → 마무리(받기 → 카드 공개) → 끝인사
+// 로비 → (회차 B만) 오프닝 → 설문(문항마다 응답 받기 → 결과 공개) → 조 편성 → 휴식·2부 안내
+//   → 회차 A: 2부 빙고(진행 → 빙고판 공개) → 마무리 인사(입력 없음)
+//   → 회차 B: 마무리 한 줄(받기 → 카드 공개) → 끝인사
 // 회차 A는 오프닝 화면이 없다(인사만 하고 바로 설문). 회차 B는 사진을 보고 채팅에 단어 하나.
 const hasOpening = () => G.session === 'B';
+const hasBingo = () => G.session === 'A';
 function steps() {
   const n = G.survey ? G.survey.qs.length : 5;
   const a = [{ ph: 'lobby' }];
   if (hasOpening()) a.push({ ph: 'opening' });
   for (let i = 0; i < n; i++) a.push({ ph: 'survey', qi: i, st: 'collect' }, { ph: 'survey', qi: i, st: 'reveal' });
-  a.push({ ph: 'groups' }, { ph: 'break' }, { ph: 'closing', st: 'collect' }, { ph: 'closing', st: 'reveal' }, { ph: 'bye' });
+  a.push({ ph: 'groups' }, { ph: 'break' });
+  if (hasBingo()) a.push({ ph: 'bingo', st: 'play' }, { ph: 'bingo', st: 'reveal' });
+  else a.push({ ph: 'closing', st: 'collect' }, { ph: 'closing', st: 'reveal' });
+  a.push({ ph: 'bye' });
   return a;
 }
 const cur = () => { const a = steps(); return a[Math.max(0, Math.min(G.step, a.length - 1))]; };
@@ -158,6 +176,7 @@ function prepare() {
     G.survey = { sig, qs, answers: qs.map(() => ({})), order: qs.map(() => null), shown: qs.map(() => 0) };
     G.groups = null;
     G.closing = { answers: {}, order: [], shown: 0 };
+    G.bingo = null;
   }
   G.started = true;
   return true;
@@ -183,7 +202,12 @@ function go(i, back = false) {
     G.closing.order = shuffle(closers().map((p) => p.id));
     G.closing.shown = 0;
   }
-  if (s.ph === 'groups' || s.ph === 'break') ensureGroups();
+  if (['groups', 'break', 'bingo'].includes(s.ph)) ensureGroups();
+  if (s.ph === 'bingo' && s.st === 'reveal' && !back) {
+    // 빙고판 공개는 첫 조부터
+    const B = bingo();
+    B.show = { g: revealGroups()[0] ?? 0, hl: -1 };
+  }
   if (G.step !== from) G.reacts = REACTIONS.map(() => 0);
   sync();
 }
@@ -205,9 +229,14 @@ function hostNext() {
     G.closing.shown++;
     return sync();
   }
+  if (s.ph === 'bingo' && s.st === 'reveal' && showGroup(1)) return;
   if (G.step < steps().length - 1) go(G.step + 1);
 }
-const hostPrev = () => { if (G.step > 0) go(G.step - 1, true); };
+function hostPrev() {
+  const s = cur();
+  if (s.ph === 'bingo' && s.st === 'reveal' && showGroup(-1)) return;
+  if (G.step > 0) go(G.step - 1, true);
+}
 
 /** 위쪽 단계 표시를 눌러 그 단계의 처음으로 바로 간다. */
 function jump(ph) {
@@ -240,12 +269,13 @@ const within = (g) => { let n = 0; for (let i = 0; i < g.length; i++) for (let j
 /**
  * 답이 비슷한 사람끼리 3~4명씩 묶는다. 4명까지는 한 조, 5~8명은 두 조(8명=4+4, 7명=4+3, 6명=3+3, 5명=3+2).
  * 두 조로 나누는 모든 경우를 보고, 조 안에서 답이 같은 쌍이 가장 많은 편성을 고른다(같은 점수면 아무거나).
+ * two: 4명 이하여도 두 조로 나눈다(진행자가 '2조로 나누기'를 눌렀을 때. 4명=2+2, 3명=2+1).
  */
-function makeGroups() {
+function makeGroups(two = false) {
   const ids = shuffle(G.players.map((p) => p.id));
   const n = ids.length;
   if (!n) return [];
-  const k = Math.ceil(n / 4);
+  const k = two && n >= 2 ? Math.max(2, Math.ceil(n / 4)) : Math.ceil(n / 4);
   if (k === 1) return [ids];
   if (k > 2) return Array.from({ length: k }, (_, g) => ids.filter((_, i) => i % k === g)); // 정원(8명)을 넘겼을 때만: 고르게 나눈다
   const size = Math.ceil(n / 2);
@@ -285,10 +315,130 @@ function moveMember(id) {
   sync();
 }
 
+// ───────────────────────── 2부 빙고(회차 A) ─────────────────────────
+// 조마다 3×3 판 하나. 칸은 기록러 한 명만 적고, 조원에게 말로 물어본 뒤 '모두 동의 ✅'로 확정한다.
+// 힌트 카드는 조원 누구나 뽑고, 뽑은 카드는 그 조 모두의 휴대폰에 같이 보인다.
+function bingo() {
+  if (!G.bingo) G.bingo = { boards: [], show: { g: 0, hl: -1 } };
+  return G.bingo;
+}
+/** gi조의 판(없으면 만든다). 판은 조 번호에 붙어 있어서 사람을 옮겨도 내용이 남는다. */
+function board(gi) {
+  const B = bingo();
+  while (B.boards.length <= gi) B.boards.push(null);
+  if (!B.boards[gi]) B.boards[gi] = { rec: 0, cells: Array(9).fill(null), hint: '', hintBy: 0, hintN: 0, seen: [] };
+  return B.boards[gi];
+}
+const boardOf = (gi) => (G.bingo && G.bingo.boards[gi]) || null;
+const cellsOf = (gi) => { const b = boardOf(gi); return b ? b.cells : Array(9).fill(null); };
+/** gi조의 기록러 id(없거나 다른 조로 옮겨 갔으면 0) */
+function recOf(gi) {
+  const b = boardOf(gi);
+  return b && b.rec && G.groups && G.groups[gi] && G.groups[gi].includes(b.rec) && P(b.rec) ? b.rec : 0;
+}
+/** 기록러가 끊긴 지 오래됐는가(다른 조원이 이어받을 수 있다) */
+function recGone(gi) {
+  const r = P(recOf(gi));
+  return !!r && !r.connected && Date.now() - (r.lastSeen || 0) > REC_GRACE;
+}
+const goneNow = () => (hasBingo() && G.groups ? G.groups.map((_, gi) => (recGone(gi) ? 1 : 0)).join('') : '');
+let goneKey = '';
+/** 빙고판 공개에서 보여 줄 조(사람이 있거나 적어 둔 칸이 있는 조) */
+function revealGroups() {
+  return (G.groups || []).map((_, gi) => gi).filter((gi) => G.groups[gi].some(P) || cellsOf(gi).some(Boolean));
+}
+/** 빙고판 공개에서 지금 보여 주는 조(그사이 조가 바뀌어 없어졌으면 첫 조) */
+function shownGroup() {
+  const list = revealGroups();
+  const B = bingo();
+  if (list.length && !list.includes(B.show.g)) B.show = { g: list[0], hl: -1 };
+  return B.show.g;
+}
+/** 빙고판 공개에서 다음(+1)·이전(-1) 조로 넘긴다. 더 넘길 조가 없으면 false */
+function showGroup(d) {
+  const list = revealGroups();
+  const B = bingo();
+  const at = list.indexOf(shownGroup());
+  const to = at + d;
+  if (at < 0 || to < 0 || to >= list.length) return false;
+  B.show = { g: list[to], hl: -1 };
+  sync();
+  return true;
+}
+const anyWritten = () => !!G.bingo && G.bingo.boards.some((b) => b && b.cells.some(Boolean));
+
+function drawHint(b, p) {
+  const deck = hints();
+  let pool = deck.filter((t) => !b.seen.includes(t));
+  if (!pool.length) { b.seen = []; pool = deck.filter((t) => t !== b.hint); } // 다 뽑았으면 처음부터 다시
+  if (!pool.length) pool = deck;
+  b.hint = pool[Math.floor(Math.random() * pool.length)];
+  b.seen.push(b.hint);
+  b.hintBy = p.id;
+  b.hintN++;
+}
+
+function onBingo(p, m) {
+  if (!hasBingo() || !G.groups) return;
+  const s = cur();
+  const gi = groupOf(p.id);
+  if (gi < 0 || !['groups', 'break', 'bingo'].includes(s.ph)) return;
+  const b = board(gi);
+  const rec = recOf(gi);
+  if (m.a === 'rec') {
+    // '내가 기록할게요': 기록러가 없거나 끊겼을 때만. 기록러 본인은 그만둘 수 있다.
+    if (m.on) { if (!rec || rec === p.id || recGone(gi)) b.rec = p.id; } else if (rec === p.id) b.rec = 0;
+    return sync();
+  }
+  if (s.ph !== 'bingo' || s.st !== 'play') return;
+  if (m.a === 'draw') {
+    const r = rateOf(p);
+    const now = Date.now();
+    if (now - (r.drawAt || 0) < 600) return; // 두 번 눌려 카드가 건너뛰지 않게
+    r.drawAt = now;
+    drawHint(b, p);
+    return sync();
+  }
+  if (rec !== p.id) return send(p, stateFor(p)); // 칸은 기록러만
+  const i = Number(m.i);
+  if (!Number.isInteger(i) || i < 0 || i > 8) return;
+  const c = b.cells[i];
+  if (m.a === 'set') {
+    const t = cleanText(m.text, CELL_MAX);
+    if (!t) return;
+    if (c && c.t === t) c.own = !!m.own;
+    else b.cells[i] = { t, own: !!m.own, ok: false }; // 내용이 바뀌면 다시 동의를 받아야 한다
+  } else if (m.a === 'own' && c) c.own = !!m.on;
+  else if (m.a === 'ok' && c) c.ok = !!m.on;
+  else if (m.a === 'clear') b.cells[i] = null;
+  else return;
+  sync();
+}
+
+/** 진행자가 TV에서 기록러를 정한다(이미 기록러인 사람을 누르면 비운다). */
+function hostSetRec(gi, id) {
+  if (!G.groups || !G.groups[gi] || !G.groups[gi].includes(id)) return;
+  const b = board(gi);
+  b.rec = recOf(gi) === id ? 0 : id;
+  sync();
+}
+
+/** 휴대폰에 보내는 기록러 정보: 누구인지, 나인지, 내가 맡을 수 있는지 */
+function recFor(p, gi) {
+  const r = P(recOf(gi));
+  if (!r) return { nick: '', me: false, can: true };
+  return { nick: r.nick, me: r.id === p.id, can: r.id !== p.id && recGone(gi) };
+}
+
 // ───────────────────────── 통신 ─────────────────────────
+// 휴대폰마다 마지막으로 보낸 화면 상태의 번호. 3초마다 보내는 ping에 실어서, 휴대폰이 상태를 놓쳤으면(예비 통로는
+// 공개 중계 서버라 메시지가 드물게 빠진다) 다시 달라고 할 수 있게 한다.
+const stateNo = new Map();
+let stateSeq = Date.now();
 function send(p, msg) {
   const c = conns.get(p.id);
   if (c && c.open) {
+    if (msg.t === 'state') { msg.sv = ++stateSeq; stateNo.set(p.id, msg.sv); }
     try { c.send(msg); } catch { /* 끊긴 연결은 heartbeat가 정리한다 */ }
   }
 }
@@ -350,9 +500,10 @@ setInterval(() => {
   for (const p of G.players) {
     if (!p.connected) continue;
     if (now - (p.lastSeen || 0) > 12000) dropConn(conns.get(p.id));
-    else send(p, { t: 'ping' });
+    else send(p, { t: 'ping', sv: stateNo.get(p.id) || 0 });
   }
   for (const c of pending) { try { if (c.open) c.send({ t: 'ping' }); } catch { /* 무시 */ } }
+  if (goneNow() !== goneKey) sync(); // 기록러가 끊긴 지 오래되면 조원 휴대폰에 '이어받기'가 뜬다
 }, 3000);
 
 function onConnection(conn) {
@@ -367,9 +518,11 @@ function onConnection(conn) {
     switch (m.t) {
       case 'ans': onAns(p, m); break;
       case 'close': onClose(p, m); break;
+      case 'bg': onBingo(p, m); break;
       case 'chat': onChat(p, m); break;
       case 'react': onReact(p, m); break;
-      default: break; // pong 등
+      case 'pong': if (m.need) send(p, stateFor(p)); break; // 화면 상태를 놓친 휴대폰에 다시 보낸다
+      default: break;
     }
   });
   conn.on('close', () => dropConn(conn));
@@ -624,7 +777,8 @@ function stateFor(p) {
   const s = cur();
   const sess = SESSIONS[G.session];
   const gi = groupOf(p.id);
-  const base = { t: 'state', ph: s.ph, st: s.st || '', sess: G.session, you: { id: p.id, nick: p.nick, av: p.av }, grp: gi >= 0 && ['groups', 'break', 'closing', 'bye'].includes(s.ph) ? gi + 1 : 0, q: null };
+  const base = { t: 'state', ph: s.ph, st: s.st || '', sess: G.session, you: { id: p.id, nick: p.nick, av: p.av }, grp: gi >= 0 && ['groups', 'break', 'bingo', 'closing', 'bye'].includes(s.ph) ? gi + 1 : 0, q: null };
+  const mates = () => (gi >= 0 ? G.groups[gi].map(P).filter(Boolean).map((x) => ({ nick: x.nick, av: x.av, me: x.id === p.id, rec: hasBingo() && recOf(gi) === x.id })) : []);
   if (s.ph === 'opening') {
     base.q = { kind: 'photo' };
   } else if (s.ph === 'survey') {
@@ -633,7 +787,17 @@ function stateFor(p) {
     base.q = { kind: 'q', qi: s.qi, total: G.survey.qs.length, type: q.type, text: q.text, opts: q.opts, mine: a[p.id] ?? null };
     if (s.st === 'reveal' && q.type !== 'text') base.q.counts = q.opts.map((_, i) => G.players.filter((x) => a[x.id] === i).length);
   } else if (s.ph === 'groups' || s.ph === 'break') {
-    base.q = { kind: 'grp', no: gi + 1, brk: s.ph === 'break', part2: sess.part2, members: gi >= 0 ? G.groups[gi].map(P).filter(Boolean).map((x) => ({ nick: x.nick, av: x.av, me: x.id === p.id })) : [] };
+    base.q = { kind: 'grp', no: gi + 1, brk: s.ph === 'break', part2: sess.part2, members: mates() };
+    if (hasBingo() && gi >= 0) base.q.rec = recFor(p, gi); // 조가 만들어지면 기록러를 정할 수 있다
+  } else if (s.ph === 'bingo') {
+    const b = gi >= 0 ? board(gi) : null;
+    const by = b && P(b.hintBy);
+    base.q = {
+      kind: 'bingo', no: gi + 1, part2: sess.part2, members: mates(),
+      rec: gi >= 0 ? recFor(p, gi) : { nick: '', me: false, can: false },
+      hint: b && b.hint ? { t: b.hint, n: b.hintN, by: by ? by.nick : '' } : null,
+      cells: b ? b.cells.map((c) => (c ? { t: c.t, own: !!c.own, ok: !!c.ok } : null)) : Array(9).fill(null),
+    };
   } else if (s.ph === 'closing') {
     base.q = { kind: 'close', prompt: sess.closing, hint: sess.closingHint, mine: G.closing.answers[p.id] ?? null };
   }
@@ -641,6 +805,7 @@ function stateFor(p) {
 }
 
 function sync() {
+  goneKey = goneNow();
   save();
   render();
   for (const p of G.players) if (p.connected) send(p, stateFor(p));
@@ -701,7 +866,7 @@ function renderLobby() {
   const ok = setOk(G.session);
   const chip = $('#setStatus');
   chip.className = 'set-chip ' + (ok ? 'ok' : 'bad');
-  chip.textContent = (ok ? '문항 5개 준비 ✓' : '⚠️ 문항 5개를 골라 주세요') + (G.session === 'B' ? (photo ? ' · 사진 ✓' : ' · 사진 없음') : '');
+  chip.textContent = (ok ? '문항 5개 준비 ✓' : '⚠️ 문항 5개를 골라 주세요') + (G.session === 'B' ? (photo ? ' · 사진 ✓' : ' · 사진 없음') : ` · 빙고 카드 ${hints().length}장`);
 }
 
 function viewOpening() {
@@ -772,15 +937,18 @@ function groupCards(move) {
   const many = G.groups.length > 1;
   return `<div class="groups k${gs.length}">${gs.map(({ gi, list }) => `<section class="grp g${gi % 4} ${list.length >= 7 ? 'm7' : list.length >= 5 ? 'm5' : ''}">
       <h3>${move ? `${gi + 1}조` : `테이블 ${gi + 1}<small>${gi + 1}조</small>`}<span class="grp-n">${list.length}명</span></h3>
-      <ul>${list.map((p) => `<li>${who(p)}${move && many ? `<button class="mv" data-act="move" data-id="${p.id}" title="다른 조로 옮기기">${((gi + 1) % G.groups.length) + 1}조로 ⇄</button>` : ''}</li>`).join('')}</ul>
+      <ul>${list.map((p) => `<li>${who(p)}${move && many ? `<button class="mv" data-act="move" data-id="${p.id}" title="다른 조로 옮기기">${((gi + 1) % G.groups.length) + 1}조로 ⇄</button>` : ''}${!move && hasBingo() && recOf(gi) === p.id ? '<span class="rec-tag">✏️ 기록러</span>' : ''}</li>`).join('')}</ul>
     </section>`).join('')}</div>`;
 }
 
 function viewGroups() {
+  // 4명 이하는 한 조로 묶이지만, 진행자가 원하면 두 조로 나눌 수 있다
+  const n = G.players.length;
+  const one = (G.groups || []).filter((g) => g.some(P)).length <= 1;
   return `<div class="view v-groups">
     ${qHead('조 편성', '2부는 이렇게 모여 앉아요', '설문 답이 비슷한 사람끼리 묶었어요. 휴대폰에도 내 조가 보여요.')}
     ${groupCards(true)}
-    <div class="view-btns"><button class="btn btn-line btn-sm" data-act="regroup">🔀 다시 편성</button></div>
+    <div class="view-btns"><button class="btn btn-line btn-sm" data-act="regroup">🔀 다시 편성</button>${one && n >= 2 && n <= 4 ? '<button class="btn btn-line btn-sm" data-act="grp-split">✂️ 2조로 나누기</button>' : ''}</div>
   </div>`;
 }
 
@@ -788,8 +956,67 @@ function viewBreak() {
   return `<div class="view v-break">
     <div class="q-head"><span class="q-label">잠깐 쉬어 가요 ☕</span>
       <h2 class="break-title"><small>2부</small>${esc(SESSIONS[G.session].part2)}</h2>
-      <p class="q-sub">닉네임 명찰은 그대로, 내 조 테이블로 천천히 옮겨 앉아요.</p></div>
+      <p class="q-sub">${hasBingo() ? '내 조 테이블로 옮겨 앉고, 조마다 한 명이 휴대폰에서 <b>내가 기록할게요</b>를 눌러 주세요.' : '닉네임 명찰은 그대로, 내 조 테이블로 천천히 옮겨 앉아요.'}</p></div>
     ${groupCards(false)}
+  </div>`;
+}
+
+// ── 2부 빙고: 진행 중에는 조별 진행 상황만(칸에 적은 내용은 보여 주지 않는다) ──
+const statLine = (st) => `확정 <b>${st.ok}</b>칸 · 빙고 <b>${st.lines.length}</b>줄 · ⭐ <b>${st.stars}</b>`;
+
+function viewBingoPlay() {
+  const gs = (G.groups || []).map((g, gi) => ({ gi, list: g.map(P).filter(Boolean) })).filter((g) => g.list.length);
+  const head = `<div class="q-head"><span class="q-label">2부 · ${esc(SESSIONS[G.session].part2)}</span>
+      <h2 class="q-title md">조원 모두 “나도 그래!” 하는 사실만 9칸에</h2>
+      <p class="q-sub">기록러가 휴대폰 빙고판에 적고 <b>모두 동의 ✅</b> · 나이·사는 곳·직업은 빼고 · 힌트 없이 찾으면 ⭐</p></div>`;
+  if (!gs.length) return `<div class="view v-bingo">${head}<div class="text-wait"><span>🪑</span><b>아직 참가자가 없어요</b></div></div>`;
+  return `<div class="view v-bingo">${head}
+    <div class="groups bgp k${gs.length}">${gs.map(({ gi, list }) => {
+    const cells = cellsOf(gi);
+    const st = boardStats(cells);
+    const rec = P(recOf(gi));
+    return `<section class="grp g${gi % 4} bg-card ${list.length >= 7 ? 'm7' : list.length >= 5 ? 'm5' : ''}" data-g="${gi}">
+      <h3>${gi + 1}조<span class="grp-n">${list.length}명</span></h3>
+      <div class="bg-row">
+        <div class="bg-mini" aria-hidden="true">${cells.map((c, i) => `<i class="${c ? (c.ok ? 'ok' : 'wr') : ''} ${st.inLine.has(i) ? 'ln' : ''}"></i>`).join('')}</div>
+        <ul class="bg-stats">
+          <li><b>${st.ok}</b><small>/ 9칸 확정</small></li>
+          <li class="${st.lines.length ? 'on' : ''}"><b>${st.lines.length}</b><small>줄 빙고${st.lines.length ? ' 🎉' : ''}</small></li>
+          <li><b>${st.stars}</b><small>⭐ 직접 찾음</small></li>
+        </ul>
+      </div>
+      <p class="bg-recline ${rec ? (rec.connected ? '' : 'off') : 'none'}">${rec ? `✏️ 기록러 <b>${esc(rec.nick)}</b>${rec.connected ? '' : ' <small>연결 끊김</small>'}` : '⚠️ 기록러가 아직 없어요'}</p>
+      <ul class="bg-mem">${list.map((p) => `<li><button class="bg-who ${p.connected ? '' : 'off'} ${rec && rec.id === p.id ? 'rec' : ''}" data-act="bg-rec" data-g="${gi}" data-id="${p.id}" title="기록러로 정하기">${avatar(p.av)}<b>${esc(p.nick)}</b></button></li>`).join('')}</ul>
+    </section>`;
+  }).join('')}</div>
+    <p class="bg-tip">닉네임을 누르면 그 사람이 기록러가 돼요 ✏️ · 칸에 적은 내용은 “빙고판 공개” 때 보여요</p>
+  </div>`;
+}
+
+// ── 2부 빙고: 빙고판 공개(한 조씩 크게, 칸을 눌러 하이라이트) ──
+const bingoSize = (t) => sizeClass(t, [[8, 'lg'], [15, 'md'], [99, 'sm']]);
+
+function viewBingoReveal() {
+  const B = bingo();
+  const list = revealGroups();
+  if (!list.length) return '<div class="view v-bingo"><div class="text-wait"><span>🧩</span><b>보여 줄 빙고판이 없어요</b></div></div>';
+  const gi = shownGroup();
+  const cells = cellsOf(gi);
+  const st = boardStats(cells);
+  const mem = (G.groups[gi] || []).map(P).filter(Boolean);
+  const rec = recOf(gi);
+  return `<div class="view v-bingo reveal">
+    <div class="bgr-head">
+      <span class="q-label">빙고판 공개</span>
+      <span class="seg bgr-tabs">${list.map((g) => `<button data-act="bg-show" data-g="${g}" class="${g === gi ? 'on' : ''}">${g + 1}조</button>`).join('')}</span>
+      <h2 class="bgr-title">${gi + 1}조의 공통점</h2>
+      <span class="bgr-stats">${statLine(st)}</span>
+    </div>
+    <ul class="bgr-mem">${mem.map((p) => `<li class="${p.connected ? '' : 'off'}">${avatar(p.av)}<b>${esc(p.nick)}</b>${rec === p.id ? '<i>✏️</i>' : ''}</li>`).join('')}</ul>
+    <ol class="bgr-board ${B.show.hl >= 0 ? 'has-hl' : ''}">${cells.map((c, i) => `<li><button class="bgr-cell ${c ? (c.ok ? 'ok' : 'wr') : 'empty'} ${st.inLine.has(i) ? 'ln' : ''} ${B.show.hl === i ? 'hl' : ''}" data-act="bg-hl" data-i="${i}" ${c ? '' : 'disabled'}>${c
+    ? `<span class="${bingoSize(c.t)}">${esc(c.t)}</span>${c.own || !c.ok ? `<em>${[c.own ? '<i class="bgr-star">⭐ 직접 찾음</i>' : '', c.ok ? '' : '확정 전'].filter(Boolean).join(' · ')}</em>` : ''}`
+    : '<span class="bgr-none">·</span>'}</button></li>`).join('')}</ol>
+    <p class="bg-tip">칸을 누르면 하이라이트돼요(다시 누르면 풀림)${st.lines.length ? ` · 색 테두리 = 빙고 ${st.lines.length}줄` : ''}</p>
   </div>`;
 }
 
@@ -803,10 +1030,12 @@ function viewClosing(s) {
 }
 
 function viewBye() {
+  // 회차 A의 마무리: 입력 없이 짧은 인사만
   return `<div class="view v-bye">
+    ${hasBingo() ? '<span class="q-label">마무리</span>' : ''}
     <div class="bye-avs">${G.players.map((p) => avatar(p.av)).join('') || avatar('otter') + avatar('cat') + avatar('rabbit')}</div>
     <h2>오늘 와 줘서 고마워요</h2>
-    <p>조심히, 조용히 들어가요 🏠</p>
+    <p>${hasBingo() ? '정각에 깔끔하게 해산! 조심히, 조용히 들어가요 🏠' : '조심히, 조용히 들어가요 🏠'}</p>
   </div>`;
 }
 
@@ -818,6 +1047,7 @@ function renderDyn() {
   else if (s.ph === 'survey') html = viewSurvey(s);
   else if (s.ph === 'groups') html = viewGroups();
   else if (s.ph === 'break') html = viewBreak();
+  else if (s.ph === 'bingo') { html = s.st === 'reveal' ? viewBingoReveal() : viewBingoPlay(); if (s.st === 'reveal') key += shownGroup(); }
   else if (s.ph === 'closing') html = viewClosing(s);
   else if (s.ph === 'bye') html = viewBye();
   const el = $('#dynView');
@@ -836,9 +1066,9 @@ function renderSteps() {
     ['survey', s.ph === 'survey' ? `설문 ${s.qi + 1}/${sv}` : '설문'],
     ['groups', '조 편성'],
     ['break', '쉬는 시간·2부'],
-    ['closing', '마무리'],
+    ...(hasBingo() ? [['bingo', s.ph === 'bingo' && s.st === 'reveal' ? '빙고판 공개' : '빙고'], ['bye', '마무리']] : [['closing', '마무리']]),
   ];
-  const order = ['lobby', 'opening', 'survey', 'groups', 'break', 'closing', 'bye'];
+  const order = ['lobby', 'opening', 'survey', 'groups', 'break', 'bingo', 'closing', 'bye'];
   const at = order.indexOf(s.ph);
   const html = items.map(([ph, label]) => `<li><button data-act="jump" data-v="${ph}" class="${ph === s.ph || (ph === 'closing' && s.ph === 'bye') ? 'on' : order.indexOf(ph) < at ? 'done' : ''}">${label}</button></li>`).join('');
   const el = $('#steps');
@@ -891,7 +1121,13 @@ function nextLabel() {
     return s.qi === G.survey.qs.length - 1 ? '조 편성 ▶' : '다음 질문 ▶';
   }
   if (s.ph === 'groups') return '2부 안내 ▶';
-  if (s.ph === 'break') return '마무리 ▶';
+  if (s.ph === 'break') return hasBingo() ? '빙고 시작 ▶' : '마무리 ▶';
+  if (s.ph === 'bingo' && s.st === 'play') return '빙고판 공개 ▶';
+  if (s.ph === 'bingo') {
+    const list = revealGroups();
+    const nextG = list.length ? list[list.indexOf(shownGroup()) + 1] : null;
+    return nextG != null ? `${nextG + 1}조 빙고판 ▶` : '마무리 ▶';
+  }
   if (s.ph === 'closing' && s.st === 'collect') return '카드 공개 ▶';
   if (s.ph === 'closing') return G.closing.shown < closeCards().length ? '다음 카드 ▶' : '끝인사 ▶';
   return '끝 🌙';
@@ -955,12 +1191,14 @@ function clearPhoto() {
 }
 
 // ───────────────────────── 준비: 문항 DB·회차별 5문항 ─────────────────────────
-const ed = { tab: 'db', cat: 'A', pool: 'all', form: null, paste: null };
+const ed = { tab: 'db', cat: 'A', pool: 'all', form: null, paste: null, hform: null, hpaste: null };
 
 function openEditor() {
   if (cur().ph !== 'lobby') return;
   ed.form = null;
   ed.paste = null;
+  ed.hform = null;
+  ed.hpaste = null;
   $('#editor').hidden = false;
   renderEditor();
 }
@@ -1116,6 +1354,83 @@ function edSet(s) {
   </div>`;
 }
 
+// ── 빙고 힌트 카드(회차 A 2부) ──
+function hintPasteStatus() {
+  const el = $('#hintPasteStatus');
+  if (!el || !ed.hpaste) return;
+  const { items, bad } = parseHints(ed.hpaste.text);
+  el.innerHTML = `<span class="${items.length ? 'ok' : ''}"><b>${items.length}장</b> 읽었어요</span>`
+    + (bad.length ? `<ul class="ed-bad">${bad.slice(0, 4).map((b) => `<li><b>${b.line}번째 줄</b> ${esc(b.why)} <span>${esc(b.text.slice(0, 30))}</span></li>`).join('')}${bad.length > 4 ? `<li>… 그 밖에 ${bad.length - 4}줄</li>` : ''}</ul>` : '');
+}
+
+function hintPasteApply(replace) {
+  const { items, bad } = parseHints(ed.hpaste.text);
+  if (!items.length) return tvToast('읽을 수 있는 카드가 없어요. 한 줄에 한 장씩 적어 주세요.');
+  const skipped = bad.length ? ` 읽지 못한 줄 ${bad.length}개는 빠졌어요.` : '';
+  if (replace) {
+    if (!confirm(`지금 힌트 카드 ${hints().length}장을 모두 지우고 붙여넣은 ${Math.min(items.length, HINTS_MAX)}장으로 바꿀까요?`)) return;
+    custom.hints = items.slice(0, HINTS_MAX);
+    tvToast(`힌트 카드 ${custom.hints.length}장으로 바꿨어요.${skipped}`);
+  } else {
+    const list = ownHints();
+    const fresh = items.filter((t) => !list.includes(t));
+    const add = fresh.slice(0, Math.max(0, HINTS_MAX - list.length));
+    list.push(...add);
+    tvToast(`${add.length}장 추가했어요.${items.length - fresh.length ? ` 이미 있는 카드 ${items.length - fresh.length}장은 건너뛰었어요.` : ''}${skipped}${add.length < fresh.length ? ` (최대 ${HINTS_MAX}장이라 ${fresh.length - add.length}장은 못 넣었어요)` : ''}`);
+  }
+  ed.hpaste = null;
+  saveCustom();
+  renderEditor();
+  render();
+}
+
+function hintFormSave() {
+  const f = ed.hform;
+  const el = $('#hintForm');
+  if (!f || !el) return;
+  f.text = el.elements.text.value;
+  const r = checkHint(f.text);
+  const list = hints();
+  if (!r.err && list.some((t, i) => t === r.t && i !== f.i)) r.err = '같은 카드가 이미 있어요';
+  if (!r.err && f.i < 0 && list.length >= HINTS_MAX) r.err = `카드는 ${HINTS_MAX}장까지예요`;
+  if (r.err) { f.err = r.err; return renderEditor(); }
+  const own = ownHints();
+  if (f.i >= 0) own[f.i] = r.t; else own.push(r.t);
+  ed.hform = null;
+  saveCustom();
+  renderEditor();
+  render();
+}
+
+function edHints() {
+  const list = hints();
+  const f = ed.hform;
+  return `<div class="ed-bar">
+      <span class="ed-catname">회차 A 2부 빙고에서 조원이 <b>카드 뽑기</b>를 누르면 이 중 한 장이 나와요.</span><span class="ed-gap"></span>
+      <button class="btn btn-line btn-sm" data-act="hint-add">＋ 카드 추가</button>
+      <button class="btn btn-line btn-sm" data-act="hint-paste">📋 붙여넣기로 여러 장</button>
+      <button class="btn btn-ghost btn-sm" data-act="hint-default">기본 카드로</button>
+    </div>
+    ${f ? `<form id="hintForm" class="ed-form">
+      <h4>${f.i >= 0 ? '카드 수정' : '카드 추가'}</h4>
+      <label class="ef-wide">카드 내용 <small>${HINT_MAX}자까지 · “~한다 / ~이다”처럼 “나도 그래!”라고 답할 수 있는 한 줄</small><input name="text" maxlength="${HINT_MAX}" value="${esc(f.text)}" placeholder="전화보다 문자가 편하다" autocomplete="off"></label>
+      ${f.err ? `<p class="ed-err">${esc(f.err)}</p>` : ''}
+      <div class="ef-btns"><button type="button" class="btn btn-ghost btn-sm" data-act="hint-form-cancel">취소</button><button class="btn btn-primary btn-sm">저장</button></div>
+    </form>` : ''}
+    ${ed.hpaste ? `<div class="ed-paste">
+      <h4>붙여넣기로 여러 장 추가</h4>
+      <p class="ed-help">한 줄에 카드 한 장이에요. 줄 앞의 번호(<code>1.</code> <code>2)</code>)나 <code>-</code> 는 떼고 읽고, <code> / </code>로 이어 쓴 것도 나눠 읽어요. 같은 카드는 한 번만 들어가요.</p>
+      <textarea id="hintPasteText" spellcheck="false" autocomplete="off" placeholder="전화보다 문자가 편하다&#10;약속이 취소되면 살짝 좋다&#10;단톡방은 주로 읽기만 한다">${esc(ed.hpaste.text)}</textarea>
+      <div id="hintPasteStatus" class="ed-status"></div>
+      <div class="ef-btns"><button class="btn btn-ghost btn-sm" data-act="hint-paste-cancel">닫기</button>
+        <button class="btn btn-line btn-sm" data-act="hint-paste-replace">기존 카드 모두 지우고 교체</button>
+        <button class="btn btn-primary btn-sm" data-act="hint-paste-add">추가하기</button></div>
+    </div>` : ''}
+    <ol class="ed-list hint-list">${list.map((t, i) => `<li data-i="${i}"><span class="hint-no">${i + 1}</span><div class="ed-q"><b>${esc(t)}</b></div>
+      <button class="btn btn-ghost btn-xs" data-act="hint-edit" data-i="${i}">수정</button><button class="btn btn-ghost btn-xs del" data-act="hint-del" data-i="${i}">삭제</button></li>`).join('')}</ol>
+    <p class="ed-foot">전체 <b>${list.length}장</b>${validHints(custom.hints) ? '' : ' (기본 카드)'} · 고친 내용은 지금 이 브라우저에만 저장돼요. 당일 쓸 노트북에서 편집해 주세요.</p>`;
+}
+
 function setSave(s, ids) {
   custom.sets = { A: setIds('A'), B: setIds('B') };
   custom.sets[s] = ids;
@@ -1128,10 +1443,11 @@ function renderEditor() {
   $$('#edTabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === ed.tab));
   const body = $('#edBody');
   const tops = $$('.ed-list, .set-list', body).map((el) => el.scrollTop);
-  body.innerHTML = ed.tab === 'db' ? edDb() : edSet(ed.tab);
+  body.innerHTML = ed.tab === 'db' ? edDb() : ed.tab === 'hints' ? edHints() : edSet(ed.tab);
   body.dataset.tab = ed.tab;
   $$('.ed-list, .set-list', body).forEach((el, i) => { el.scrollTop = tops[i] || 0; }); // 목록을 내려 보던 자리 그대로
   pasteStatus();
+  hintPasteStatus();
 }
 
 // ───────────────────────── 버튼·키보드 ─────────────────────────
@@ -1156,8 +1472,20 @@ document.addEventListener('click', (e) => {
       if (cur().ph === 'lobby' && SESSIONS[b.dataset.v]) { G.session = b.dataset.v; sync(); }
       break;
     case 'cards-all': showAllCards(); break;
-    case 'regroup': G.groups = makeGroups(); sync(); break;
+    case 'regroup':
+      if (anyWritten() && !confirm('빙고판에 적어 둔 내용은 조 번호(1조·2조)에 그대로 남아요. 사람만 다시 편성할까요?')) break;
+      G.groups = makeGroups();
+      sync();
+      break;
+    case 'grp-split':
+      if (anyWritten() && !confirm('빙고판에 적어 둔 내용은 조 번호(1조·2조)에 그대로 남아요. 두 조로 나눌까요?')) break;
+      G.groups = makeGroups(true);
+      sync();
+      break;
     case 'move': moveMember(id); break;
+    case 'bg-rec': hostSetRec(Number(b.dataset.g), id); break;
+    case 'bg-show': { const B = bingo(); const g = Number(b.dataset.g); if (revealGroups().includes(g)) { B.show = { g, hl: -1 }; sync(); } break; }
+    case 'bg-hl': { const B = bingo(); const i = Number(b.dataset.i); B.show.hl = B.show.hl === i ? -1 : i; sync(); break; }
     case 'chat-hide': toggleHide(id); break;
     case 'photo-pick': $('#photoFile').click(); break;
     case 'photo-clear': if (confirm('오프닝 사진을 지울까요?')) clearPhoto(); break;
@@ -1185,7 +1513,42 @@ document.addEventListener('click', (e) => {
     // ── 준비 창 ──
     case 'ed-open': openEditor(); break;
     case 'ed-close': closeEditor(); break;
-    case 'ed-tab': ed.tab = b.dataset.v; ed.form = null; ed.paste = null; renderEditor(); break;
+    case 'ed-tab': ed.tab = b.dataset.v; ed.form = null; ed.paste = null; ed.hform = null; ed.hpaste = null; renderEditor(); break;
+    // ── 준비 창: 빙고 힌트 카드 ──
+    case 'hint-add': ed.hpaste = null; ed.hform = { i: -1, text: '', err: '' }; renderEditor(); $('#hintForm [name=text]').focus(); break;
+    case 'hint-edit': {
+      const i = Number(b.dataset.i);
+      const t = hints()[i];
+      if (t != null) { ed.hpaste = null; ed.hform = { i, text: t, err: '' }; renderEditor(); $('#hintForm [name=text]').focus(); }
+      break;
+    }
+    case 'hint-del': {
+      const i = Number(b.dataset.i);
+      const t = hints()[i];
+      if (t == null || !confirm(`이 카드를 지울까요?\n\n${t}`)) break;
+      if (hints().length <= 1) { tvToast('카드는 한 장 이상 있어야 해요.'); break; }
+      ownHints().splice(i, 1);
+      ed.hform = null;
+      saveCustom();
+      renderEditor();
+      render();
+      break;
+    }
+    case 'hint-form-cancel': ed.hform = null; renderEditor(); break;
+    case 'hint-paste': ed.hform = null; ed.hpaste = { text: '' }; renderEditor(); $('#hintPasteText').focus(); break;
+    case 'hint-paste-cancel': ed.hpaste = null; renderEditor(); break;
+    case 'hint-paste-add': hintPasteApply(false); break;
+    case 'hint-paste-replace': hintPasteApply(true); break;
+    case 'hint-default':
+      if (confirm(`빙고 힌트 카드를 처음 상태(기본 ${HINTS.length}장)로 되돌릴까요? 고친 내용은 사라져요.`)) {
+        delete custom.hints;
+        ed.hform = null;
+        ed.hpaste = null;
+        saveCustom();
+        renderEditor();
+        render();
+      }
+      break;
     case 'ed-cat': ed.cat = b.dataset.v; renderEditor(); break;
     case 'ed-add': ed.paste = null; ed.form = { id: '', cat: ed.cat, type: 'choice', text: '', opts: [], err: '' }; renderEditor(); $('#edForm [name=text]').focus(); break;
     case 'ed-edit': {
@@ -1240,6 +1603,7 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('submit', (e) => {
+  if (e.target.id === 'hintForm') { e.preventDefault(); return hintFormSave(); }
   if (e.target.id !== 'edForm') return;
   e.preventDefault();
   saveForm();
@@ -1256,6 +1620,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'pasteText' && ed.paste) { ed.paste.text = e.target.value; pasteStatus(); }
+  if (e.target.id === 'hintPasteText' && ed.hpaste) { ed.hpaste.text = e.target.value; hintPasteStatus(); }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -1291,11 +1656,12 @@ function init() {
       delete G.cond;
       if (G.session === 'A' && G.step > 0) G.step--;
     }
-    G.players.forEach((p) => { p.connected = false; });
+    const now = Date.now();
+    G.players.forEach((p) => { p.connected = false; p.lastSeen = now; }); // 새로고침 직후에는 모두 '잠깐 끊긴' 상태로 본다(곧 다시 붙는다)
     if (!G.survey) { G.step = 0; G.started = false; }
     if (G.step === 0 && !G.started) G.players = [];
     if (G.step >= steps().length) G.step = steps().length - 1;
-    if (['groups', 'break'].includes(cur().ph)) ensureGroups();
+    if (['groups', 'break', 'bingo'].includes(cur().ph)) ensureGroups();
   } else {
     G = freshState(makeCode());
   }
@@ -1308,7 +1674,7 @@ function init() {
   // 자동 테스트·점검용
   window.__intro = {
     get G() { return G; }, get custom() { return custom; }, get photo() { return photo; }, get floats() { return floatCount; },
-    db, setIds, setOk, recommend, makeGroups, similarity, steps, cur, sync, resetAll, hostNext, go,
+    db, setIds, setOk, recommend, makeGroups, similarity, steps, cur, sync, resetAll, hostNext, go, hints, recOf, conns,
   };
 }
 

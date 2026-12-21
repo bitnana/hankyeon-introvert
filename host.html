@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/host.css">
+  <link rel="stylesheet" href="css/common.css?v=bingo1">
+  <link rel="stylesheet" href="css/host.css?v=bingo1">
 </head>
 <body class="tv locked" data-phase="lobby">
   <header id="topbar">
@@ -43,13 +43,13 @@
               <span id="setStatus" class="set-chip"></span>
             </div>
             <div class="lobby-admin">
-              <button class="btn btn-line" data-act="ed-open">🛠 준비 (문항·사진)</button>
+              <button class="btn btn-line" data-act="ed-open">🛠 준비 (문항·사진·빙고 카드)</button>
               <button class="btn btn-line btn-reset" data-act="reset">🔄 참가자 전체 리셋</button>
               <button class="btn btn-line" data-act="newroom">새 방</button>
             </div>
           </div>
         </section>
-        <!-- 오프닝·설문·조 편성·휴식·마무리 (매번 새로 그림) -->
+        <!-- 오프닝·설문·조 편성·휴식·2부 빙고·마무리 (매번 새로 그림) -->
         <section id="dynView" hidden></section>
       </main>
       <footer id="controls">
@@ -92,7 +92,7 @@
     </div>
   </div>
 
-  <!-- 준비: 문항 DB · 회차별 5문항 · 회차 B 사진 (로비에서만 열림) -->
+  <!-- 준비: 문항 DB · 회차별 5문항 · 회차 B 사진 · 빙고 힌트 카드 (로비에서만 열림) -->
   <div id="editor" hidden>
     <div class="ed-box" role="dialog" aria-label="준비">
       <div class="ed-head">
@@ -101,6 +101,7 @@
           <button data-act="ed-tab" data-v="db">문항 DB</button>
           <button data-act="ed-tab" data-v="A">회차 A 5문항</button>
           <button data-act="ed-tab" data-v="B">회차 B 5문항·사진</button>
+          <button data-act="ed-tab" data-v="hints">빙고 힌트 카드</button>
         </span>
         <span class="ed-gap"></span>
         <span id="edSaved" class="ed-saved">이 브라우저에 자동 저장돼요</span>
@@ -138,6 +139,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
   <script src="config.js"></script>
   <script src="questions.js"></script>
-  <script type="module" src="js/gate.js?v=relay1"></script>
+  <script type="module" src="js/gate.js?v=bingo1"></script>
 </body>
 </html>

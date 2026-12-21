@@ -314,3 +314,81 @@ body[data-phase='lobby'] .room-chip { visibility: hidden; }
 .set-status.ok { color: var(--sage-dark); }
 .set-status.bad { color: var(--clay-dark); }
 .photo-ed img { display: block; max-width: 100%; max-height: 9rem; object-fit: contain; align-self: flex-start; border-radius: 0.5rem; }
+
+/* ── 2부 빙고(회차 A): 진행 중에는 조별 진행 상황만 ── */
+.v-bingo .q-sub { font-size: 1.12rem; }
+.v-bingo .q-sub b { color: var(--walnut-dark); }
+.rec-tag { flex: none; font-size: 0.9rem; font-weight: 700; color: var(--clay-dark); background: var(--clay-soft); border-radius: 999px; padding: 0.2em 0.75em; white-space: nowrap; }
+.bg-tip { flex: none; text-align: center; font-size: 0.95rem; color: var(--walnut-soft); line-height: 1.3; }
+.bg-card { gap: 0.55rem; padding: 0.8rem 1.1rem 0.9rem; }
+.bg-card h3 { font-size: 2rem; }
+.bg-row { flex: none; margin: auto 0; display: flex; align-items: center; justify-content: center; gap: 1.8rem; }
+.bg-mini { flex: none; width: 8.4rem; height: 8.4rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; }
+.bg-mini i { border-radius: 0.45rem; background: var(--ivory-2); box-shadow: inset 0 0 0 0.12rem var(--ivory-3); transition: background 0.25s ease; }
+.bg-mini i.wr { background: var(--butter); box-shadow: none; }
+.bg-mini i.ok { background: var(--sage); box-shadow: none; }
+.bg-mini i.ln { box-shadow: 0 0 0 0.16rem var(--clay); }
+.grp ul.bg-stats { flex: none; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; }
+.bg-stats li { display: flex; align-items: baseline; justify-content: flex-start; gap: 0.45rem; white-space: nowrap; }
+.bg-stats b { font-size: 2.3rem; line-height: 1.12; min-width: 1.5rem; text-align: right; color: var(--walnut-dark); }
+.bg-stats small { font-size: 1.15rem; color: var(--walnut-soft); }
+.bg-stats li.on b, .bg-stats li.on small { color: var(--clay-dark); }
+.bg-recline { flex: none; font-size: 1.05rem; color: var(--walnut); line-height: 1.3; text-align: center; }
+.bg-recline.none { color: var(--clay-dark); font-weight: 700; }
+.bg-recline small { color: var(--clay-dark); font-weight: 700; font-size: 0.85rem; }
+.grp ul.bg-mem { flex: none; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: auto; gap: 0.35rem; }
+.bg-mem li { min-width: 0; min-height: 0; display: flex; }
+.bg-who { flex: 1; min-width: 0; min-height: 2.6rem; display: flex; align-items: center; gap: 0.4rem; border: 0; background: var(--ivory); border-radius: 0.9rem; padding: 0.15rem 0.5rem 0.15rem 0.3rem; text-align: left; }
+.bg-who:hover { background: var(--ivory-2); }
+.bg-who .av { font-size: 2.1rem; }
+.bg-who b { flex: 1; min-width: 0; font-size: 1.02rem; line-height: 1.2; }
+.bg-who.off { opacity: 0.5; }
+.bg-who.rec { background: var(--butter-soft); box-shadow: inset 0 0 0 0.14rem var(--butter); }
+.bg-who.rec::after { content: '✏️'; flex: none; font-size: 1rem; }
+/* 한 조에 5명 이상이 모였을 때(관리자가 옮긴 경우): 작게, 7명부터는 넓은 카드에 세 줄로 */
+.bg-card.m5 .bg-who, .bg-card.m7 .bg-who { min-height: 2.15rem; }
+.bg-card.m5 .bg-who .av, .bg-card.m7 .bg-who .av { font-size: 1.6rem; }
+.bg-card.m5 .bg-who b, .bg-card.m7 .bg-who b { font-size: 0.9rem; }
+.bg-card.m5 .bg-mini, .bg-card.m7 .bg-mini { width: 6.2rem; height: 6.2rem; }
+.bg-card.m5 .bg-stats b, .bg-card.m7 .bg-stats b { font-size: 1.8rem; }
+.bg-card.m5 .bg-stats small, .bg-card.m7 .bg-stats small { font-size: 1.05rem; }
+.grp.bg-card.m7 { flex: 1; max-width: 26rem; }
+.grp.bg-card.m7 ul.bg-mem { grid-template-columns: repeat(3, 1fr); grid-auto-rows: auto; column-gap: 0.35rem; }
+.bg-card.m7 .bg-who { padding-right: 0.3rem; gap: 0.25rem; }
+
+/* ── 빙고판 공개: 한 조씩 크게 ── */
+.v-bingo.reveal { gap: 0.7rem; }
+.bgr-head { flex: none; display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.bgr-head .q-label { flex: none; }
+.bgr-tabs { flex: none; font-size: 1.05rem; }
+.bgr-title { flex: 1; min-width: 0; font-family: var(--font-body); font-weight: 700; font-size: 2.2rem; line-height: 1.2; color: var(--walnut-dark); white-space: nowrap; }
+.bgr-stats { flex: none; font-size: 1.15rem; color: var(--walnut); white-space: nowrap; }
+.bgr-stats b { font-size: 1.5rem; color: var(--clay-dark); }
+.bgr-mem { flex: none; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.bgr-mem li { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--paper); border-radius: 999px; padding: 0.15rem 0.8rem 0.15rem 0.3rem; font-size: 1rem; box-shadow: 0 0.08rem 0.25rem rgba(62, 47, 37, 0.08); }
+.bgr-mem li.off { opacity: 0.5; }
+.bgr-mem .av { font-size: 1.8rem; }
+.bgr-mem i { font-style: normal; font-size: 0.9rem; }
+.bgr-board { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.bgr-board li { min-width: 0; min-height: 0; display: flex; }
+.bgr-cell { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; border: 0.2rem solid var(--ivory-3); background: var(--paper); border-radius: 1.2rem; padding: 0.25rem 0.9rem; text-align: center; overflow: hidden; transition: transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease; }
+.bgr-cell:disabled { cursor: default; opacity: 1; }
+.bgr-cell.empty { background: transparent; border-style: dashed; }
+.bgr-cell.wr { border-color: var(--butter); background: var(--butter-soft); }
+.bgr-cell.ok { border-color: var(--sage); background: var(--sage-soft); }
+.bgr-cell.ln { border-color: var(--clay); box-shadow: 0 0 0 0.16rem var(--clay); }
+.bgr-cell span { font-weight: 700; line-height: 1.25; max-width: 100%; }
+.bgr-cell span.lg { font-size: 2.5rem; }
+.bgr-cell span.md { font-size: 2rem; }
+.bgr-cell span.sm { font-size: 1.42rem; }
+.bgr-none { color: var(--ivory-3); font-size: 2rem; }
+.bgr-cell em { flex: none; font-style: normal; font-size: 0.92rem; color: var(--butter-dark); line-height: 1.2; }
+.bgr-star { font-style: normal; font-weight: 700; color: var(--clay-dark); }
+.bgr-board.has-hl .bgr-cell:not(.hl) { opacity: 0.38; }
+.bgr-cell.hl { transform: scale(1.06); z-index: 2; background: #fff; border-color: var(--clay); box-shadow: 0 0 0 0.3rem var(--clay), 0 0.8rem 2rem rgba(62, 47, 37, 0.3); overflow: visible; }
+.v-bye .q-label { margin-bottom: 0.4rem; }
+
+/* 준비 창: 빙고 힌트 카드 */
+.ed-list.hint-list { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 0.3rem 0.6rem; }
+.hint-no { flex: none; min-width: 1.8rem; text-align: right; font-size: 0.82rem; font-weight: 700; color: var(--walnut-soft); }
+.ed-catname b { color: var(--walnut-dark); }

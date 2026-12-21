@@ -139,3 +139,30 @@ export async function until(fn, ms = 10000, gap = 150) {
   }
   return false;
 }
+
+// ── 2부 빙고(회차 A) ──
+/** 휴대폰 빙고판 i번 칸의 모습 */
+export const bingoCell = (page, i) => page.evaluate((k) => {
+  const el = document.querySelector(`.bcell[data-i="${k}"]`);
+  if (!el) return null;
+  const t = el.querySelector('.bc-t');
+  return { t: t ? t.textContent : '', ok: el.classList.contains('ok'), wr: el.classList.contains('wr'), ln: el.classList.contains('ln'), star: !!el.querySelector('.bc-star') };
+}, i);
+
+/** 기록러가 i번 칸에 적는다. useHint: 뽑은 카드 내용을 그대로 넣는다. own: ⭐ 힌트 없이 직접 찾았어요. 적힌 글을 돌려준다. */
+export async function bingoWrite(page, i, text, { own = false, useHint = false } = {}) {
+  await page.click(`.bcell[data-i="${i}"]`);
+  await page.waitForSelector('#cellInput', { timeout: 10000 });
+  if (useHint) await page.click('[data-act="bg-usehint"]'); else await page.fill('#cellInput', text);
+  if (own) await page.check('#cellOwn');
+  const typed = await page.inputValue('#cellInput');
+  await page.click('#cellForm .btn-primary');
+  await page.waitForSelector('[data-act="bg-ok"]', { timeout: 10000 });
+  return typed;
+}
+
+/** 기록러가 열려 있는 칸을 '모두 동의 ✅'로 확정한다. */
+export async function bingoAgree(page) {
+  await page.click('[data-act="bg-ok"]');
+  await page.waitForFunction(() => document.querySelector('#sheet').hidden, null, { timeout: 10000 });
+}

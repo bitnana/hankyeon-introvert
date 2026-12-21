@@ -14,6 +14,8 @@ const fill = (base, n) => { let s = base; while ([...s].length < n) s += ' ' + b
 const Q60 = fill('오랜만에 잡힌 약속이 당일 아침에 갑자기 취소됐다는 연락을 받았을 때 솔직한 내 속마음은 어느 쪽에 가까운가요', 59) + '?';
 const OPT24 = ['아쉽지만 속으로는 조금 다행이라고 생각한다', '이미 이불 속이라 답장도 천천히 보낸다아', '이럴 줄 알고 아직 씻지도 않고 누워 있었다', '다음 약속은 한 달 뒤로 조용히 미루고 싶다', '취소 소식에 배터리가 십 퍼센트쯤 충전된다'].map((o) => fill(o, 24));
 const A40 = ['현관문 닫자마자 양말 벗고 소파에 누워서 삼십 분 동안 아무 말도 안 하고 천장만 본다', '손 씻고 잠옷으로 갈아입은 다음에 고양이한테 오늘 있었던 일을 전부 조용히 보고한다'].map((o) => fill(o, 40));
+const CELL24 = ['엘리베이터에 아는 사람 있으면 다음 거 탄다', '사람 만나고 오면 혼자 충전 시간이 필요하다', '약속이취소되면속으로는조금다행이라고생각한다아', '집에 오면 바로 편한 옷으로 갈아입는다', '혼밥이 편하다', '자기 전에 휴대폰을 한 시간 넘게 본다', '올해 혼자 여행이나 혼밥에 도전했다', '장바구니에 담아 두고 안 산 게 있다', '낯가림이 있지만 친해지면 말이 많다'];
+const HINT40 = fill('모임이 끝나고 집에 돌아오는 길에는 이어폰을 꽂고 아무 말 없이 걷는 시간이 꼭 필요하다', 40);
 const CHAT60 = fill('여기 다들 조용한데 채팅은 왜 이렇게 빠른 거죠 저만 타자가 느린 건가요 그래도 이런 분위기 너무 좋아요 다음에도 꼭 올게요', 60);
 const CONTENT = {
   qs: [
@@ -52,7 +54,7 @@ function tvProblems(page) {
     // 2) 본문 칸(#main) 안에 있어야 하는 것
     const view = document.querySelector('#lobbyView:not([hidden]), #dynView:not([hidden])');
     const main = document.querySelector('#main').getBoundingClientRect();
-    if (view) for (const el of view.querySelectorAll('.view > *, .q-head > *, .opts li, .bal-card, .vs, .bars li > *, .split, .card, .grp, .count-row > *, .view-btns > *, .text-wait > *, .lobby-left, .lobby-right > *, .person, .photo-box, .photo-side > *, .word, .bye-avs, .btn')) if (vis(el)) within(el, main, '본문 칸 밖');
+    if (view) for (const el of view.querySelectorAll('.view > *, .q-head > *, .opts li, .bal-card, .vs, .bars li > *, .split, .card, .grp, .count-row > *, .view-btns > *, .text-wait > *, .lobby-left, .lobby-right > *, .person, .photo-box, .photo-side > *, .word, .bye-avs, .btn, .bgr-head > *, .bgr-mem li, .bgr-board li, .bg-tip')) if (vis(el)) within(el, main, '본문 칸 밖');
     // 3) 부모 칸 안에 있어야 하는 것
     const pairs = [
       ['.opts li > *', '.opts li'], ['.bal-card > *', '.bal-card'], ['.card > *', '.card'], ['.grp > *', '.grp'], ['.grp li > *', '.grp'], ['.who > *', '.grp li'],
@@ -60,6 +62,7 @@ function tvProblems(page) {
       ['.photo-box > *', '.photo-box'], ['.text-wait > *', '.text-wait'], ['.rc', '.react-bar'], ['.rc > *', '.rc'],
       ['.ed-head > *', '.ed-head'], ['.ed-body > *', '.ed-box'], ['.set-cols > *', '.ed-box'], ['.cf-box > *', '.cf-box'], ['.sq-box > *', '.sq-box'],
       ['#steps li', '#steps'], ['.lobby-sess > *', '.lobby-right'], ['.lobby-admin > *', '.lobby-right'],
+      ['.bg-row > *', '.bg-card'], ['.bg-mem li', '.bg-card'], ['.bg-who > *', '.bg-who'], ['.bg-stats li > *', '.bg-card'], ['.bgr-cell:not(.hl) > *', '.bgr-cell'], ['.bgr-head > *', '.bgr-head'], ['.bgr-mem li', '.bgr-mem'],
     ];
     for (const [c, p] of pairs) for (const el of document.querySelectorAll(c)) {
       const box = el.closest(p);
@@ -72,7 +75,7 @@ function tvProblems(page) {
       if (box && vis(el) && vis(box)) within(el, box.getBoundingClientRect(), `${p} 가로 밖`, 'x');
     }
     // 4) 잘리면 안 되는 글자(칸보다 내용이 크면 잘린 것)
-    for (const el of document.querySelectorAll('.card, .bar-label, .person, .who, .q-title, .opts li, .bal-card, .btn, #steps button, .chat-body p, .word, .grp li, .mv, .set-chip, .code')) {
+    for (const el of document.querySelectorAll('.card, .bar-label, .person, .who, .q-title, .opts li, .bal-card, .btn, #steps button, .chat-body p, .word, .grp li, .mv, .set-chip, .code, .bgr-cell:not(.hl), .bg-who, .bgr-title, .bgr-stats, .rec-tag')) {
       if (!vis(el)) continue;
       const cs = getComputedStyle(el);
       if (cs.display === 'inline') continue;
@@ -81,7 +84,7 @@ function tvProblems(page) {
     }
     // 5) 겹치면 안 되는 것
     const hit = (a, b) => { const x = a.getBoundingClientRect(); const y = b.getBoundingClientRect(); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; };
-    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *', '.sq-box > *'];
+    const groups = ['.view > *', '.q-head > *', '#controls > *', '#topbar > *', '.bars li > *', '.grp li > *', '.grp > *', '.person > *:not(.kick)', '.count-row > *', '.view-btns > *', '.lobby-right > *', '.lobby-left > *', '.card', '.opts li', '.bal > *', '.photo-side > *', '#side > *:not(#floatLayer)', '.chat-msg', '.ed-head > *', '.ed-bar > *', '.set-list li > *', '.ed-list li > *', '.sq-box > *', '.bg-row > *', '.bg-mem li', '.bg-stats li', '.bgr-head > *', '.bgr-mem li', '.bgr-board li'];
     for (const sel of groups) {
       const els = [...document.querySelectorAll(sel)].filter(vis);
       for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
@@ -119,8 +122,21 @@ function phoneProblems(page) {
         const r = el.getBoundingClientRect();
         if (r.left < pr.left - 1 || r.right > pr.right + 1) out.push(`응답창 가로 밖: ${name(el)}`);
       }
-      for (const el of document.querySelectorAll('.react small, #topNick, .opt, .btn, .mate, #topGrp')) {
+      for (const el of document.querySelectorAll('.react small, #topNick, .opt, .btn, .mate, #topGrp, .bcell, .bg-rec, .bg-hint-card b, .bg-score, .sh-text')) {
         if (vis(el) && el.scrollWidth > el.clientWidth + 1) out.push(`잘린 글자: ${name(el)}`);
+      }
+      // 2부 빙고: 칸 글자가 칸 밖으로 나가면 안 되고, 9칸이 응답창 안에서 모두 보여야 한다(스크롤 없이)
+      for (const el of document.querySelectorAll('.bcell')) {
+        if (!vis(el)) continue;
+        const r = el.getBoundingClientRect();
+        for (const c of el.querySelectorAll('.bc-t, .bc-s')) { const x = c.getBoundingClientRect(); if (x.top < r.top - 1 || x.bottom > r.bottom + 1 || x.left < r.left - 1 || x.right > r.right + 1) out.push(`칸 밖 글자: ${name(c)}`); }
+        if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) out.push(`빙고 칸이 응답창에서 가려짐: ${name(el)}`);
+      }
+      const sheet = document.querySelector('#sheet');
+      if (sheet && !sheet.hidden) for (const el of sheet.querySelectorAll('.sh-box, .sh-box *')) {
+        if (!vis(el)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) out.push(`입력 창이 화면 밖: ${name(el)}`);
       }
       for (const el of document.querySelectorAll('#chat .msg, #chat .bubble')) {
         const r = el.getBoundingClientRect();
@@ -231,7 +247,7 @@ try {
     await inspect(`질문${qi + 1}-${q.type}-공개`, { shots: qi < 3 });
   }
 
-  step('조 편성 · 휴식 · 마무리');
+  step('조 편성 · 휴식');
   await tv.click('[data-act="next"]');
   await phones[7].waitForSelector('#panel[data-view="grp"]');
   await inspect('조편성-4+4', { shots: true });
@@ -242,20 +258,93 @@ try {
   await tv.click('[data-act="next"]');
   await sleep(400);
   await inspect('휴식-2부안내', { shots: true });
+  // 쉬는 시간: 기록러 단추(회차 A)
+  await phones[0].waitForSelector('[data-act="bg-claim"]');
+  await inspect('휴식-기록러-정하기');
+  const recs = await G(tv, () => { const I = window.__intro; return I.G.groups.map((g) => g[g.length - 1]); });
+  const recIdx = await G(tv, (ids) => ids.map((id) => window.__intro.G.players.findIndex((p) => p.id === id)), recs);
+  for (const i of recIdx) await phones[i].click('[data-act="bg-claim"]');
+  await until(async () => (await tv.$$('.rec-tag')).length === 2);
+  await inspect('휴식-기록러-정함');
+
+  step('2부 빙고(가장 긴 칸·카드·닉네임, 3명 + 5명)');
   await tv.click('[data-act="next"]');
+  for (const p of phones) await p.waitForSelector('#panel[data-view="bingo"]');
+  await inspect('빙고-빈판', { phoneIdx: [0, 7, recIdx[0]] });
+  // 판을 가장 긴 글로 가득 채운다(확정·확정 전·⭐ 섞어서, 빙고 줄도 나오게)
+  await G(tv, ([cells, hint]) => {
+    const I = window.__intro;
+    I.G.bingo.boards.forEach((b, g) => {
+      if (!b) return;
+      b.cells = cells.map((t, i) => ({ t, own: i % 2 === 0, ok: g === 0 ? i !== 5 : i < 4 }));
+      b.hint = hint; b.hintN = 12; b.hintBy = I.G.groups[g][0];
+    });
+    I.sync();
+  }, [CELL24, HINT40]);
+  await until(async () => (await phones[7].$$('.bcell.ok')).length >= 4 && (await phones[0].$$('.bcell.ok')).length >= 4);
+  await inspect('빙고-가득', { shots: true, phoneIdx: [0, 7, recIdx[0], recIdx[1]] });
+  // 기록러의 입력 창(빈 칸 입력 / 적힌 칸 확정)
+  const recPhone = phones[recIdx[0]];
+  await recPhone.click('.bcell[data-i="5"]');
+  await recPhone.waitForSelector('[data-act="bg-ok"]');
+  await inspect('빙고-확정-창', { phoneIdx: [recIdx[0]] });
+  await recPhone.click('[data-act="bg-edit"]');
+  await recPhone.waitForSelector('#cellInput');
+  await inspect('빙고-입력-창', { phoneIdx: [recIdx[0]] });
+  await recPhone.click('[data-act="bg-close"]');
+  // 기록러가 끊긴 조(이어받기 단추), 한 조에 7명이 몰린 경우
+  await G(tv, () => { const I = window.__intro; const big = I.G.groups.findIndex((g) => g.length === 5); const small = 1 - big; I.G.groups[big].push(...I.G.groups[small].splice(0, 2)); I.sync(); });
+  await until(() => G(tv, () => window.__intro.G.groups.some((g) => g.length === 7)));
+  await sleep(300);
+  await inspect('빙고-1명+7명', { shots: true });
+  await G(tv, () => { const I = window.__intro; const big = I.G.groups.findIndex((g) => g.length === 7); I.G.groups[1 - big].push(...I.G.groups[big].splice(5, 2)); I.sync(); });
+  await until(() => G(tv, () => window.__intro.G.groups.every((g) => g.length === 3 || g.length === 5)));
+  await tv.click('[data-act="next"]');
+  await phones[0].waitForSelector('#panel[data-view="bingo-r"]');
+  await sleep(400);
+  await inspect('빙고판-공개-1조', { shots: true });
+  await tv.click('.bgr-cell[data-i="2"]');
+  await sleep(400);
+  await inspect('빙고판-공개-하이라이트', { shots: true, phoneIdx: [] });
+  await tv.click('.bgr-cell[data-i="2"]');
+  await tv.click('[data-act="next"]');
+  await sleep(400);
+  await inspect('빙고판-공개-2조');
+  await tv.click('[data-act="next"]');
+  await phones[0].waitForSelector('#panel[data-view="bye"]');
+  await sleep(400);
+  await inspect('마무리-인사', { shots: true });
+  check('마무리에는 입력 칸이 없다(회차 A)', (await phones[0].$$('#lineInput')).length === 0 && (await tv.evaluate(() => document.querySelector('#dynView').innerText)).includes('정각에 깔끔하게 해산'));
+
+  step('준비 창: 빙고 힌트 카드');
+  await tv.click('[data-act="lobby"]');
+  await tv.click('[data-act="ed-open"]');
+  await tv.click('[data-act="ed-tab"][data-v="hints"]');
+  await inspect('준비-빙고카드', { phoneIdx: [], shots: true });
+  await tv.click('[data-act="hint-add"]');
+  await tv.fill('#hintForm [name=text]', HINT40);
+  await tv.click('#hintForm button.btn-primary');
+  await tv.click('[data-act="hint-paste"]');
+  await inspect('준비-빙고카드-붙여넣기', { phoneIdx: [] });
+  await tv.click('[data-act="ed-close"]');
+
+  step('회차 B 마무리 한 줄(그대로)');
+  await tv.click('[data-act="session"][data-v="B"]');
+  await tv.click('[data-act="next"]');
+  await tv.click('#steps [data-v="closing"]');
   await phones[0].waitForSelector('#panel[data-view="close"]');
-  await inspect('마무리-받는중');
+  await inspect('마무리B-받는중');
   for (let i = 0; i < 8; i++) { await phones[i].fill('#lineInput', A40[i % 2]); await phones[i].click('#lineForm button'); }
   await until(() => G(tv, () => Object.keys(window.__intro.G.closing.answers).length === 8));
-  await inspect('마무리-작성완료');
+  await inspect('마무리B-작성완료');
   await tv.click('[data-act="next"]');
   await tv.click('[data-act="cards-all"]');
   await until(async () => (await tv.$$('.card.open')).length === 8);
   await sleep(600);
-  await inspect('마무리-카드', { shots: true });
+  await inspect('마무리B-카드', { shots: true });
   await tv.click('[data-act="next"]');
   await sleep(400);
-  await inspect('끝인사');
+  await inspect('끝인사B');
 
   step('회차 B 오프닝(사진)');
   await tv.click('[data-act="lobby"]');

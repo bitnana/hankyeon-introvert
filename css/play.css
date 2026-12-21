@@ -113,3 +113,66 @@ body.phone[data-view='room'] { height: var(--app-h, 100dvh); min-height: 0; over
 
 #net { position: fixed; left: 50%; top: 3.2rem; transform: translateX(-50%); background: var(--clay-dark); color: #fff; font-size: 0.82rem; padding: 0.35rem 0.9rem; border-radius: 999px; z-index: 20; white-space: nowrap; }
 #toast { position: fixed; left: 50%; bottom: 7.5rem; transform: translateX(-50%); background: var(--walnut-dark); color: var(--ivory); font-size: 0.9rem; padding: 0.55rem 1.1rem; border-radius: 999px; z-index: 30; max-width: 90vw; text-align: center; }
+
+/* ── 2부 빙고(회차 A): 위 응답창이 우리 조 빙고판 ── */
+#room { position: relative; }
+#room[data-ph='bingo'] #panel { max-height: none; flex: 0 1 auto; min-height: 0; gap: 0.4rem; }
+#room[data-ph='bingo'] #chat { flex: 1 1 4.5rem; min-height: 4.5rem; }
+.bg-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.bg-head .p-label { flex: none; }
+.bg-score { font-size: 0.82rem; color: var(--walnut); white-space: nowrap; }
+.bg-score b { font-size: 1rem; color: var(--sage-dark); }
+.bg-score em { font-style: normal; font-weight: 700; color: var(--clay-dark); }
+.bg-rec { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.5rem; background: var(--ivory); border-radius: 0.8rem; padding: 0.35rem 0.5rem 0.35rem 0.7rem; font-size: 0.88rem; line-height: 1.35; }
+.bg-rec span { min-width: 0; }
+.bg-rec small { font-size: 0.75rem; color: var(--clay-dark); font-weight: 700; }
+.bg-rec.me { background: var(--butter-soft); }
+.bg-rec.none, .bg-rec.gone { background: var(--clay-soft); }
+.bg-rec .btn { flex: none; font-size: 0.82rem; padding: 0.5em 0.9em; }
+.grp-card .bg-rec { margin-top: 0.1rem; }
+.bg-hint { display: flex; align-items: stretch; gap: 0.4rem; }
+.bg-hint-card { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.05rem; background: var(--blue-soft); border-radius: 0.8rem; padding: 0.35rem 0.7rem; border-left: 0.3rem solid var(--blue); min-height: 3rem; }
+.bg-hint-card small { font-size: 0.68rem; color: var(--blue-dark); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-hint-card b { font-size: 0.98rem; line-height: 1.3; }
+.bg-hint-card.none { background: var(--ivory); border-left-color: var(--ivory-3); }
+.bg-hint-card.none b { font-weight: 500; font-size: 0.88rem; color: var(--walnut-soft); }
+.bg-hint-card.pop { animation: hint-pop 0.35s ease; }
+@keyframes hint-pop { from { transform: scale(0.9) rotate(-2deg); opacity: 0.3; } to { transform: none; opacity: 1; } }
+.bg-draw { flex: none; border-radius: 0.8rem; font-size: 0.82rem; line-height: 1.25; padding: 0.3rem 0.75rem; white-space: normal; text-align: center; }
+.bg-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem; }
+.bg-board li { min-width: 0; display: flex; }
+.bcell { position: relative; flex: 1; min-width: 0; min-height: 4.15rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; border: 2px dashed var(--ivory-3); background: var(--ivory); border-radius: 0.7rem; padding: 0.25rem 0.2rem 0.2rem; text-align: center; cursor: default; }
+.bg-board.mine .bcell { cursor: pointer; }
+.bg-board.mine .bcell:active { transform: scale(0.97); }
+.bcell.wr { border: 2px solid var(--butter); background: var(--butter-soft); }
+.bcell.ok { border: 2px solid var(--sage); background: var(--sage-soft); }
+.bcell.ln { border-color: var(--clay); box-shadow: 0 0 0 2px var(--clay); }
+.bc-t { font-weight: 700; line-height: 1.22; max-width: 100%; }
+.bc-t.lg { font-size: 0.92rem; }
+.bc-t.md { font-size: 0.8rem; }
+.bc-t.sm { font-size: 0.7rem; letter-spacing: -0.02em; }
+.bc-s { font-style: normal; font-size: 0.6rem; line-height: 1.2; color: var(--butter-dark); }
+.bcell.ok .bc-s { color: var(--sage-dark); font-weight: 700; }
+.bc-star { font-style: normal; }
+.bc-plus { font-size: 1.3rem; line-height: 1; color: var(--ivory-3); min-height: 1.3rem; }
+
+/* 기록러의 칸 입력·확정 창 */
+#sheet { position: absolute; inset: 0; z-index: 15; background: rgba(62, 47, 37, 0.5); display: flex; flex-direction: column; padding: 3.4rem 0.8rem 0.8rem; overflow-y: auto; }
+.sh-box { flex: none; background: var(--paper); border-radius: 1.2rem; padding: 0.8rem 0.9rem 0.9rem; display: flex; flex-direction: column; gap: 0.55rem; box-shadow: 0 0.5rem 1.6rem rgba(62, 47, 37, 0.3); animation: rise-in 0.2s ease; }
+.sh-head { display: flex; align-items: center; justify-content: space-between; }
+.sh-head b { font-family: var(--font-title); font-weight: 400; font-size: 1.1rem; color: var(--clay-dark); }
+.sh-x { width: 2.2rem; height: 2.2rem; border: 0; border-radius: 50%; background: var(--ivory-2); color: var(--walnut); font-size: 1rem; line-height: 1; display: grid; place-items: center; padding: 0; }
+.sh-form { display: flex; flex-direction: column; gap: 0.55rem; }
+#cellInput { width: 100%; border: 2px solid var(--ivory-3); border-radius: 0.9rem; padding: 0.6em 0.8em; font-size: 1.05rem; background: #fff; }
+#cellInput:focus { outline: none; border-color: var(--clay); }
+.sh-use { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 0.1rem; border-radius: 0.9rem; white-space: normal; }
+.sh-use small { font-weight: 400; font-size: 0.82rem; color: var(--walnut-soft); line-height: 1.3; }
+.sh-star { display: flex; align-items: center; gap: 0.5rem; background: var(--butter-soft); border-radius: 0.9rem; padding: 0.55rem 0.8rem; font-size: 0.95rem; font-weight: 700; }
+.sh-star input { flex: none; width: 1.3rem; height: 1.3rem; accent-color: var(--clay); margin: 0; }
+.sh-text { background: var(--butter-soft); border: 2px solid var(--butter); border-radius: 0.9rem; padding: 0.8rem; font-size: 1.2rem; font-weight: 700; line-height: 1.35; text-align: center; }
+.sh-text.ok { background: var(--sage-soft); border-color: var(--sage); }
+.sh-text i { font-style: normal; }
+.sh-done { text-align: center; font-weight: 700; color: var(--sage-dark); font-size: 0.95rem; }
+.sh-row { display: flex; flex-wrap: wrap; gap: 0.35rem; justify-content: center; }
+.sh-row .btn { flex: 1 1 auto; font-size: 0.82rem; padding: 0.55em 0.7em; }
+.sh-row .btn.del { color: var(--clay-dark); }
